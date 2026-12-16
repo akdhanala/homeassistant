@@ -1,0 +1,41 @@
+{
+  "folders": [
+    { "path": ".", "name": "project" },
+    { "path": "/tmp/vscode-homeassistant", "name": "tmp" }
+  ],
+  "settings": {
+    "terminal.integrated.env.linux": { "WORKSPACE_TMP": "/tmp/vscode-homeassistant" },
+    "terminal.integrated.env.osx":   { "WORKSPACE_TMP": "/tmp/vscode-homeassistant" },
+    "terminal.integrated.hideOnStartup": "always",
+    "terminal.integrated.enablePersistentSessions": false
+  },
+  "tasks": {
+    "version": "2.0.0",
+    "tasks": [
+      {
+        "label": "Create workspace tmp dir",
+        "type": "shell",
+        "command": "mkdir -p /tmp/vscode-homeassistant",
+        "runOptions": { "runOn": "folderOpen" },
+        "presentation": { "reveal": "never", "close": true },
+        "problemMatcher": []
+      },
+      {
+        "label": "Claude",
+        "type": "process",
+        "command": "zsh",
+        "args": ["-i", "-c", "claude; exec zsh"],
+        "options": { "cwd": "${workspaceFolder:project}" },
+        "isBackground": true,
+        "runOptions": { "runOn": "folderOpen" },
+        "presentation": {
+          "reveal": "always",
+          "focus": true,
+          "panel": "dedicated",
+          "showReuseMessage": false
+        },
+        "problemMatcher": []
+      }
+    ]
+  }
+}
