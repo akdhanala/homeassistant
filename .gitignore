@@ -3,6 +3,9 @@
 *.pyc
 __pycache__
 
+# Claude Code: personal settings stay out of git
+.claude/settings.local.json
+
 # Environments 
 .env 
 .venv 
