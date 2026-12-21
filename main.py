@@ -1,15 +1,19 @@
+import os
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import Body, FastAPI
+from fastapi import Body, Depends, FastAPI
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ValidationError
 
+import auth
 import db
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Parse credentials first so a bad config fails before touching the DB.
+    app.state.users = auth.load_users(os.environ.get("OWNTRACKS_USERS", ""))
     db.init_schema()
     yield
 
@@ -40,7 +44,7 @@ class Location(BaseModel):
     tst: int
 
 
-@app.post("/owntracks/update")
+@app.post("/owntracks/update", dependencies=[Depends(auth.require_phone)])
 def owntracks_update(payload: Annotated[dict | None, Body()] = None) -> list:
     # OwnTracks posts empty bodies (friend deleted) and other message types;
     # ignore those. It expects a JSON array back; non-2xx makes it retry.
