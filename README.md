@@ -34,6 +34,30 @@ example.com {
 
 Uvicorn listens on `127.0.0.1` so it's reachable only through the proxy.
 
+### Bank transactions (Plaid)
+
+Transactions from linked banks are pulled with Plaid's [`/transactions/sync`](https://plaid.com/docs/api/products/transactions/#transactionssync) into the `transactions` table. This is optional: with `PLAID_ACCESS_TOKENS` unset, nothing syncs.
+
+1. Install the [Plaid CLI](https://plaid.com/docs/resources/cli/) (`brew install plaid/plaid-cli/plaid`), then run `plaid login`. Get Production keys with `plaid trial`, which is free for up to 10 banks.
+2. Link each bank with `plaid link --products transactions`. This gives 90 days of history.
+3. Set these environment variables, in `.env` locally and in the Vercel project settings:
+
+   ```sh
+   PLAID_CLIENT_ID=...
+   PLAID_SECRET=...
+   PLAID_ENV=production            # or sandbox; required
+   PLAID_ACCESS_TOKENS="chase:access-production-...,amex:access-production-..."
+   ```
+
+   `PLAID_ACCESS_TOKENS` is comma-separated `alias:access_token` pairs. The alias is stored with each transaction.
+4. Backfill once, locally. A first sync can be too slow to run inside a request:
+
+   ```sh
+   uv run --env-file .env python plaid_sync.py
+   ```
+
+After that, each location post from a phone also syncs any bank that hasn't been tried in the last hour. Plaid only checks banks 1–4 times a day, so hourly is plenty. A sync stops after 8 seconds in total and never fails the location update: errors are logged and the next post retries. Amounts use Plaid's sign, so positive means money out of the account.
+
 ## Test
 
 ```sh
