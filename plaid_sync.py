@@ -1,0 +1,165 @@
+"""Pull transactions from Plaid's /transactions/sync into Postgres.
+
+Run a full sync of every bank in PLAID_ACCESS_TOKENS (e.g. the first
+backfill, which may be too slow to run inside a request):
+
+    uv run --env-file .env python plaid_sync.py
+"""
+
+import logging
+import os
+import sys
+import time
+from dataclasses import dataclass
+from datetime import timedelta
+from decimal import Decimal
+
+import psycopg
+from plaid import Plaid, Transaction
+from plaid.core.api_error import ApiError
+
+import db
+import plaid_client
+
+
+log = logging.getLogger(__name__)
+
+PAGE_SIZE = 500  # Plaid's maximum
+MUTATION_DURING_PAGINATION = "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION"
+MAX_RESTARTS = 3
+
+
+class DeadlineExceeded(Exception):
+    """Ran out of time before Plaid had sent every page."""
+
+
+@dataclass
+class Changes:
+    upserts: list[Transaction]
+    removed_ids: list[str]
+    next_cursor: str
+
+
+def describe(error: ApiError) -> str:
+    """A loggable summary of a Plaid error, without request or token details."""
+    body = error.body
+    get = body.get if isinstance(body, dict) else lambda k: getattr(body, k, None)
+    return (
+        f"HTTP {error.status_code} {get('error_type')}/{get('error_code')}"
+        f" (request_id {get('request_id')})"
+    )
+
+
+def fetch_changes(
+    client: Plaid, access_token: str, cursor: str | None, deadline: float | None = None
+) -> Changes:
+    """Every change since `cursor`, following pages until has_more is false.
+
+    If the data changes mid-pagination Plaid makes us start over from the
+    original cursor, which we do a few times before giving up.
+    """
+    for attempt in range(MAX_RESTARTS + 1):
+        try:
+            return _fetch_pages(client, access_token, cursor, deadline)
+        except ApiError as e:
+            if _error_code(e) != MUTATION_DURING_PAGINATION or attempt == MAX_RESTARTS:
+                raise
+            log.info("Plaid data changed during pagination; restarting")
+    raise AssertionError("unreachable")
+
+
+def _fetch_pages(
+    client: Plaid, access_token: str, cursor: str | None, deadline: float | None
+) -> Changes:
+    upserts: list[Transaction] = []
+    removed_ids: list[str] = []
+    while True:
+        if deadline is not None and time.monotonic() >= deadline:
+            raise DeadlineExceeded
+        # Omit the cursor on a first sync; the SDK would send null for None.
+        kwargs = {"cursor": cursor} if cursor else {}
+        page = client.transactions.sync(access_token=access_token, count=PAGE_SIZE, **kwargs)
+        upserts += page.added
+        upserts += page.modified
+        removed_ids += [r.transaction_id for r in page.removed]
+        cursor = page.next_cursor
+        if not page.has_more:
+            return Changes(upserts, removed_ids, cursor)
+
+
+def _error_code(error: ApiError) -> str | None:
+    body = error.body
+    if isinstance(body, dict):
+        return body.get("error_code")
+    return getattr(body, "error_code", None)
+
+
+def to_row(t: Transaction) -> dict:
+    pfc = t.personal_finance_category
+    return {
+        "transaction_id": t.transaction_id,
+        "account_id": t.account_id,
+        "date": t.date,
+        "authorized_date": t.authorized_date,
+        # Via str so a float like 12.34 doesn't become 12.339999...
+        "amount": Decimal(str(t.amount)),
+        "currency": t.iso_currency_code or t.unofficial_currency_code,
+        "name": t.name,
+        "merchant_name": t.merchant_name,
+        "category": pfc.primary if pfc else None,
+        "category_detail": pfc.detailed if pfc else None,
+        "pending": t.pending,
+        "raw": t.model_dump(mode="json"),
+    }
+
+
+def sync_alias(
+    conn: psycopg.Connection,
+    client: Plaid,
+    alias: str,
+    access_token: str,
+    min_interval: timedelta,
+    deadline: float | None = None,
+) -> bool:
+    """Sync one bank unless it was attempted within `min_interval`.
+
+    Returns whether it synced. `conn` must be autocommit (see db.claim_sync).
+    On any failure nothing is saved but the attempt, so the next try starts
+    from the same cursor.
+    """
+    claimed, cursor = db.claim_sync(conn, alias, min_interval)
+    if not claimed:
+        return False
+    changes = fetch_changes(client, access_token, cursor, deadline)
+    db.apply_sync(
+        conn, alias, [to_row(t) for t in changes.upserts], changes.removed_ids, changes.next_cursor
+    )
+    log.info(
+        "Synced %s: %d added/modified, %d removed",
+        alias, len(changes.upserts), len(changes.removed_ids),
+    )
+    return True
+
+
+def main() -> int:
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    tokens = plaid_client.load_access_tokens(os.environ.get("PLAID_ACCESS_TOKENS", ""))
+    if not tokens:
+        log.error("PLAID_ACCESS_TOKENS is empty")
+        return 1
+    db.init_schema()
+    # No deadline here, so allow slow pages.
+    client = plaid_client.make_client(timeout=60.0)
+    failed = False
+    with db.connect(autocommit=True) as conn:
+        for alias, token in tokens.items():
+            try:
+                sync_alias(conn, client, alias, token, min_interval=timedelta(0))
+            except ApiError as e:
+                log.error("Syncing %s failed: %s", alias, describe(e))
+                failed = True
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
