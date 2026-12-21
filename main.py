@@ -44,8 +44,11 @@ class Location(BaseModel):
     tst: int
 
 
-@app.post("/owntracks/update", dependencies=[Depends(auth.require_phone)])
-def owntracks_update(payload: Annotated[dict | None, Body()] = None) -> list:
+@app.post("/owntracks/update")
+def owntracks_update(
+    username: Annotated[str, Depends(auth.require_phone)],
+    payload: Annotated[dict | None, Body()] = None,
+) -> list:
     # OwnTracks posts empty bodies (friend deleted) and other message types;
     # ignore those. It expects a JSON array back; non-2xx makes it retry.
     if not payload or payload.get("_type") != "location":
@@ -54,5 +57,5 @@ def owntracks_update(payload: Annotated[dict | None, Body()] = None) -> list:
         location = Location.model_validate(payload)
     except ValidationError as e:
         raise RequestValidationError(e.errors()) from e
-    db.insert_location(location.lat, location.lon, location.tst)
+    db.insert_location(username, location.lat, location.lon, location.tst)
     return []

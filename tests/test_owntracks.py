@@ -29,7 +29,7 @@ def test_location_is_stored(insert):
     response = client.post("/owntracks/update", json={**LOCATION, "batt": 11})
     assert response.status_code == 200
     assert response.json() == []
-    insert.assert_called_once_with(48.856826, 2.292713, 1766246400)
+    insert.assert_called_once_with("alice-iphone", 48.856826, 2.292713, 1766246400)
 
 
 def test_other_type_is_ignored(insert):
@@ -69,3 +69,10 @@ def test_bad_credentials_are_rejected(insert, credentials):
     assert response.status_code == 401
     assert response.headers["WWW-Authenticate"] == "Basic"
     insert.assert_not_called()
+
+
+def test_username_comes_from_credentials_not_payload(insert):
+    payload = {**LOCATION, "tid": "AL", "topic": "owntracks/alice-iphone/phone"}
+    response = client.post("/owntracks/update", json=payload, auth=("bob-pixel", "pw2"))
+    assert response.status_code == 200
+    insert.assert_called_once_with("bob-pixel", 48.856826, 2.292713, 1766246400)

@@ -16,11 +16,11 @@ def init_schema() -> None:
         conn.execute(SCHEMA)
 
 
-def insert_location(latitude: float, longitude: float, tst: int) -> None:
-    """Store one fix; `tst` is the OwnTracks GPS fix time in epoch seconds."""
+def insert_location(username: str, latitude: float, longitude: float, tst: int) -> None:
+    """Store one fix from `username`; `tst` is the GPS fix time in epoch seconds."""
     with connect() as conn:
         conn.execute(
-            "INSERT INTO location_history (latitude, longitude, recorded_at)"
-            " VALUES (%s, %s, to_timestamp(%s))",
-            (latitude, longitude, tst),
+            "INSERT INTO location_history (username, latitude, longitude, recorded_at)"
+            " VALUES (%s, %s, %s, to_timestamp(%s))",
+            (username, latitude, longitude, tst),
         )
