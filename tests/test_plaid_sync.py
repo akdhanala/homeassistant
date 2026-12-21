@@ -175,3 +175,52 @@ def test_sync_alias_saves_nothing_on_failure(db_mock):
     with pytest.raises(TooManyRequestsError):
         plaid_sync.sync_alias(object(), client, "chase", "access-x", timedelta(hours=1))
     db_mock.apply_sync.assert_not_called()
+
+
+@pytest.fixture
+def two_banks(monkeypatch):
+    monkeypatch.setenv("PLAID_ACCESS_TOKENS", "chase:access-c,amex:access-a")
+    with patch("plaid_sync._shared_client", return_value="client"):
+        yield
+
+
+def test_maybe_sync_does_nothing_without_tokens(db_mock, monkeypatch):
+    monkeypatch.delenv("PLAID_ACCESS_TOKENS", raising=False)
+    plaid_sync.maybe_sync()
+    db_mock.connect.assert_not_called()
+
+
+def test_maybe_sync_syncs_each_bank_hourly_with_one_deadline(db_mock, two_banks):
+    with patch("plaid_sync.sync_alias") as sync_alias:
+        plaid_sync.maybe_sync()
+    conn = db_mock.connect.return_value.__enter__.return_value
+    db_mock.connect.assert_called_once_with(autocommit=True)
+    calls = [c.args for c in sync_alias.call_args_list]
+    assert [c[:5] for c in calls] == [
+        (conn, "client", "chase", "access-c", timedelta(hours=1)),
+        (conn, "client", "amex", "access-a", timedelta(hours=1)),
+    ]
+    assert calls[0][5] == calls[1][5]
+
+
+def test_maybe_sync_carries_on_after_a_bank_fails(db_mock, two_banks, caplog):
+    error = plaid_error(TooManyRequestsError, "TRANSACTIONS_SYNC_LIMIT")
+    with patch("plaid_sync.sync_alias", side_effect=[error, True]) as sync_alias:
+        plaid_sync.maybe_sync()
+    assert sync_alias.call_count == 2
+    assert "chase failed: HTTP" in caplog.text
+    assert "access-c" not in caplog.text
+
+
+def test_maybe_sync_stops_at_the_deadline(db_mock, two_banks):
+    with patch("plaid_sync.sync_alias", side_effect=plaid_sync.DeadlineExceeded) as sync_alias:
+        plaid_sync.maybe_sync()
+    assert sync_alias.call_count == 1
+
+
+@pytest.mark.parametrize("tokens", ["chase", "chase:access-c"])
+def test_maybe_sync_never_raises(db_mock, monkeypatch, tokens, caplog):
+    monkeypatch.setenv("PLAID_ACCESS_TOKENS", tokens)  # malformed, then valid
+    db_mock.connect.side_effect = RuntimeError("db down")
+    plaid_sync.maybe_sync()
+    assert "Plaid sync skipped" in caplog.text

@@ -8,6 +8,7 @@ from pydantic import BaseModel, ValidationError
 
 import auth
 import db
+import plaid_sync
 
 
 @asynccontextmanager
@@ -58,4 +59,8 @@ def owntracks_update(
     except ValidationError as e:
         raise RequestValidationError(e.errors()) from e
     db.insert_location(username, location.lat, location.lon, location.tst)
+    # Phones post regularly, so use them to keep bank transactions fresh
+    # (Vercel has no background workers on Hobby). The location is already
+    # stored and maybe_sync never raises, so this can't fail the update.
+    plaid_sync.maybe_sync()
     return []

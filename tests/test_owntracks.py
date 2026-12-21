@@ -19,6 +19,12 @@ def users():
     app.state.users = {"alice-iphone": "pw1", "bob-pixel": "pw2"}
 
 
+@pytest.fixture(autouse=True)
+def no_plaid(monkeypatch):
+    # Keep a developer's real Plaid config out of these tests.
+    monkeypatch.delenv("PLAID_ACCESS_TOKENS", raising=False)
+
+
 @pytest.fixture
 def insert():
     with patch("db.insert_location") as mock:
@@ -76,3 +82,34 @@ def test_username_comes_from_credentials_not_payload(insert):
     response = client.post("/owntracks/update", json=payload, auth=("bob-pixel", "pw2"))
     assert response.status_code == 200
     insert.assert_called_once_with("bob-pixel", 48.856826, 2.292713, 1766246400)
+
+
+@pytest.fixture
+def maybe_sync():
+    with patch("plaid_sync.maybe_sync") as mock:
+        yield mock
+
+
+def test_location_triggers_plaid_sync_after_storing(insert, maybe_sync):
+    order = []
+    insert.side_effect = lambda *a: order.append("insert")
+    maybe_sync.side_effect = lambda: order.append("sync")
+    response = client.post("/owntracks/update", json=LOCATION)
+    assert response.status_code == 200
+    assert order == ["insert", "sync"]
+
+
+def test_ignored_messages_do_not_trigger_plaid_sync(insert, maybe_sync):
+    client.post("/owntracks/update", json={"_type": "transition", "event": "enter"})
+    anonymous.post("/owntracks/update", json=LOCATION)
+    maybe_sync.assert_not_called()
+
+
+def test_plaid_sync_failure_does_not_fail_the_update(insert, monkeypatch):
+    # The real maybe_sync, with every database call failing.
+    monkeypatch.setenv("PLAID_ACCESS_TOKENS", "chase:access-x")
+    with patch("plaid_sync.db.connect", side_effect=RuntimeError("db down")):
+        response = client.post("/owntracks/update", json=LOCATION)
+    assert response.status_code == 200
+    assert response.json() == []
+    insert.assert_called_once()

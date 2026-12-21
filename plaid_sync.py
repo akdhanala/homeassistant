@@ -6,6 +6,7 @@ backfill, which may be too slow to run inside a request):
     uv run --env-file .env python plaid_sync.py
 """
 
+import functools
 import logging
 import os
 import sys
@@ -139,6 +140,50 @@ def sync_alias(
         alias, len(changes.upserts), len(changes.removed_ids),
     )
     return True
+
+
+# Plaid checks each bank only 1-4 times a day, so hourly is plenty, and it
+# keeps us far below the 50/min per-Item limit on /transactions/sync.
+SYNC_INTERVAL = timedelta(hours=1)
+# Total time a request may spend syncing, across all banks.
+REQUEST_BUDGET_SECONDS = 8.0
+
+
+@functools.cache
+def _shared_client() -> Plaid:
+    # Reused across requests (and warm serverless invocations) to keep
+    # Plaid's connection pool and TLS setup.
+    return plaid_client.make_client()
+
+
+def maybe_sync() -> None:
+    """Sync any bank not attempted in the last SYNC_INTERVAL; never raises.
+
+    Called from a request handler, so it fails open: a missing config, a
+    database or Plaid error, or running out of time is logged, and the
+    caller carries on. Banks not reached before the deadline aren't marked
+    as attempted, so a later request picks them up.
+    """
+    try:
+        tokens = plaid_client.load_access_tokens(os.environ.get("PLAID_ACCESS_TOKENS", ""))
+        if not tokens:
+            return
+        deadline = time.monotonic() + REQUEST_BUDGET_SECONDS
+        with db.connect(autocommit=True) as conn:
+            for alias, token in tokens.items():
+                if time.monotonic() >= deadline:
+                    break
+                try:
+                    sync_alias(conn, _shared_client(), alias, token, SYNC_INTERVAL, deadline)
+                except ApiError as e:
+                    log.warning("Plaid sync of %s failed: %s", alias, describe(e))
+                except DeadlineExceeded:
+                    log.warning("Plaid sync of %s ran out of time; will retry later", alias)
+                    break
+                except Exception:
+                    log.exception("Plaid sync of %s failed", alias)
+    except Exception:
+        log.exception("Plaid sync skipped")
 
 
 def main() -> int:
