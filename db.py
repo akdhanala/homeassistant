@@ -8,7 +8,7 @@ SCHEMA = (Path(__file__).parent / "schema.sql").read_text()
 
 
 def connect() -> psycopg.Connection:
-    return psycopg.connect(os.environ["DATABASE_URL"])
+    return psycopg.connect(os.environ["HOMEASSISTANT_DATABASE_URL"])
 
 
 def init_schema() -> None:

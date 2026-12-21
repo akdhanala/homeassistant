@@ -5,7 +5,7 @@ Receives [OwnTracks](https://owntracks.org) location updates over HTTP and store
 ## Run
 
 ```sh
-export DATABASE_URL=postgresql://user:pass@localhost/homeassistant
+export HOMEASSISTANT_DATABASE_URL=postgresql://user:pass@localhost/homeassistant
 export OWNTRACKS_USERS="alice-iphone:<password>,bob-pixel:<password>"
 uv run uvicorn main:app --host 127.0.0.1
 ```
