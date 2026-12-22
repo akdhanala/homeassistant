@@ -1,6 +1,6 @@
 """Plaid sync triggered by a location post, against Plaid's sandbox.
 
-Credentials come only from .env.test (see .env.test.example), never from
+Credentials come only from .env.test (see the README), never from
 .env or the shell, and must be sandbox keys.
 """
 
@@ -28,7 +28,7 @@ READY_TIMEOUT_SECONDS = 60.0
 @pytest.fixture(scope="session")
 def plaid_env():
     if not ENV_FILE.exists():
-        pytest.skip(f"{ENV_FILE.name} is missing; copy {ENV_FILE.name}.example and fill it in")
+        pytest.skip(f"{ENV_FILE.name} is missing; see End-to-end tests in the README")
     values = dotenv_values(ENV_FILE)
     if not values.get("PLAID_CLIENT_ID") or not values.get("PLAID_SECRET"):
         pytest.skip(f"{ENV_FILE.name} needs PLAID_CLIENT_ID and PLAID_SECRET")
