@@ -8,5 +8,15 @@
       "Edit(./.env)",
       "Edit(./.env.*)"
     ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write",
+        "hooks": [
+          { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/plan-path.sh" }
+        ]
+      }
+    ]
   }
 }
