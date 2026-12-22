@@ -4,7 +4,6 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Annotated
 
-import psycopg
 from alembic import command
 from alembic.config import Config
 from fastapi import Depends
@@ -46,10 +45,6 @@ def get_session() -> Iterator[Session]:
 
 
 SessionDep = Annotated[Session, Depends(get_session, scope="function")]
-
-
-def connect(autocommit: bool = False) -> psycopg.Connection:
-    return psycopg.connect(os.environ["HOMEASSISTANT_DATABASE_URL"], autocommit=autocommit)
 
 
 def alembic_config(engine: Engine | None = None) -> Config:

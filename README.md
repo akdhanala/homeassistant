@@ -10,7 +10,7 @@ export OWNTRACKS_USERS="alice-iphone:<password>,bob-pixel:<password>"
 uv run uvicorn app.main:app --host 127.0.0.1
 ```
 
-The `location_history` table is created on startup.
+The database tables are created, and later migrated, on startup.
 
 ### Phones
 
@@ -57,6 +57,20 @@ Transactions from linked banks are pulled with Plaid's [`/transactions/sync`](ht
    ```
 
 After that, each location post from a phone also syncs any bank that hasn't been tried in the last hour. Plaid only checks banks 1–4 times a day, so hourly is plenty. A sync stops after 8 seconds in total and never fails the location update: errors are logged and the next post retries. Amounts use Plaid's sign, so positive means money out of the account.
+
+## Change the database
+
+Tables are defined as [SQLAlchemy](https://docs.sqlalchemy.org) models in `app/models.py`, and [Alembic](https://alembic.sqlalchemy.org) migrations in `app/migrations/versions` bring a database up to date with them. To change a table, edit its model, then generate a migration by comparing the models with an up-to-date **development** database:
+
+```sh
+export HOMEASSISTANT_DATABASE_URL=postgresql://user:pass@localhost/homeassistant
+uv run alembic upgrade head
+uv run alembic revision --autogenerate -m "Add battery to location_history"
+```
+
+Read the generated file before committing it: Alembic sees a renamed column as one dropped and one added, which loses its data. If a migration changes existing rows, add a test that inserts rows at the previous revision, upgrades, and checks them. The end-to-end tests fail if the models and migrations disagree.
+
+The app runs new migrations when it starts, so deploying is enough. A migration that fails is rolled back and stops the app from starting.
 
 ## Test
 
