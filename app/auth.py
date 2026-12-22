@@ -45,3 +45,7 @@ def require_phone(
             headers={"WWW-Authenticate": "Basic"},
         )
     return credentials.username
+
+
+PhoneDep = Annotated[str, Depends(require_phone)]
+"""The authenticated phone's username; rejects the request with 401 otherwise."""

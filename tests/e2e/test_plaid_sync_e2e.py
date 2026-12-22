@@ -13,7 +13,7 @@ import pytest
 from dotenv import dotenv_values
 from plaid import Plaid, PlaidEnvironment
 
-import plaid_sync
+from app.plaid import sync as plaid_sync
 
 
 pytestmark = pytest.mark.e2e
