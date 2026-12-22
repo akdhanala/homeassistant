@@ -1,14 +1,10 @@
 import os
 from contextlib import asynccontextmanager
-from typing import Annotated
 
-from fastapi import Body, Depends, FastAPI
-from fastapi.exceptions import RequestValidationError
-from pydantic import BaseModel, ValidationError
+from fastapi import FastAPI
 
-from app import auth
-from app import db
-from app.plaid import sync as plaid_sync
+from app import auth, db
+from app.routers import health, owntracks
 
 
 @asynccontextmanager
@@ -25,42 +21,5 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
-
-
-@app.get("/health")
-def health():
-    return {"status": "ok"}
-
-
-@app.get("/hello_world")
-def hello_world():
-    return "hello world"
-
-
-class Location(BaseModel):
-    """The fields we keep from an OwnTracks `_type: "location"` message."""
-
-    lat: float
-    lon: float
-    tst: int
-
-
-@app.post("/owntracks/update")
-def owntracks_update(
-    username: Annotated[str, Depends(auth.require_phone)],
-    payload: Annotated[dict | None, Body()] = None,
-) -> list:
-    # OwnTracks posts empty bodies (friend deleted) and other message types;
-    # ignore those. It expects a JSON array back; non-2xx makes it retry.
-    if not payload or payload.get("_type") != "location":
-        return []
-    try:
-        location = Location.model_validate(payload)
-    except ValidationError as e:
-        raise RequestValidationError(e.errors()) from e
-    db.insert_location(username, location.lat, location.lon, location.tst)
-    # Phones post regularly, so use them to keep bank transactions fresh
-    # (Vercel has no background workers on Hobby). The location is already
-    # stored and maybe_sync never raises, so this can't fail the update.
-    plaid_sync.maybe_sync()
-    return []
+app.include_router(health.router)
+app.include_router(owntracks.router)
