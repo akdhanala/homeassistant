@@ -1,0 +1,60 @@
+"""SQLAlchemy models. After changing one, add a migration (see the README)."""
+
+# A module import, because BankTransaction's `date` column would shadow the type.
+import datetime as dt
+from decimal import Decimal
+
+from sqlalchemy import BigInteger, DateTime, Double, Index, Numeric, Text, func
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    type_annotation_map = {
+        str: Text,
+        float: Double,
+        dt.datetime: DateTime(timezone=True),
+    }
+
+
+class LocationHistory(Base):
+    __tablename__ = "location_history"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    username: Mapped[str]
+    latitude: Mapped[float]
+    longitude: Mapped[float]
+    recorded_at: Mapped[dt.datetime]
+
+
+class PlaidSync(Base):
+    """One row per linked bank (alias from PLAID_ACCESS_TOKENS)."""
+
+    __tablename__ = "plaid_sync"
+
+    alias: Mapped[str] = mapped_column(primary_key=True)
+    # Where the next /transactions/sync call resumes; NULL means from scratch.
+    cursor: Mapped[str | None]
+    last_attempt_at: Mapped[dt.datetime]
+    last_synced_at: Mapped[dt.datetime | None]
+
+
+class BankTransaction(Base):
+    __tablename__ = "transactions"
+    __table_args__ = (Index("transactions_date", "date"),)
+
+    transaction_id: Mapped[str] = mapped_column(primary_key=True)
+    alias: Mapped[str]
+    account_id: Mapped[str]
+    date: Mapped[dt.date]
+    authorized_date: Mapped[dt.date | None]
+    # Plaid's sign: positive is money out of the account.
+    amount: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+    currency: Mapped[str | None]
+    name: Mapped[str]
+    merchant_name: Mapped[str | None]
+    category: Mapped[str | None]
+    category_detail: Mapped[str | None]
+    pending: Mapped[bool]
+    raw: Mapped[dict] = mapped_column(JSONB)
+    updated_at: Mapped[dt.datetime] = mapped_column(server_default=func.now())
