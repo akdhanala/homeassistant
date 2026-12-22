@@ -1,6 +1,6 @@
 import pytest
 
-import plaid_client
+from app.plaid import client as plaid_client
 from plaid import PlaidEnvironment
 
 

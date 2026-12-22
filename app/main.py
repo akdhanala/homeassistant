@@ -6,9 +6,9 @@ from fastapi import Body, Depends, FastAPI
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ValidationError
 
-import auth
-import db
-import plaid_sync
+from app import auth
+from app import db
+from app.plaid import sync as plaid_sync
 
 
 @asynccontextmanager

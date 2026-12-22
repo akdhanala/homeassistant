@@ -47,7 +47,7 @@ def _free_port() -> int:
 
 @contextmanager
 def run_server(database_url: str, log_path: Path, extra_env: dict[str, str] | None = None):
-    """Run `uvicorn main:app` and yield its base URL once /health answers.
+    """Run `uvicorn app.main:app` and yield its base URL once /health answers.
 
     The server gets no Plaid settings from the developer's environment, only
     those in `extra_env`.
@@ -62,7 +62,7 @@ def run_server(database_url: str, log_path: Path, extra_env: dict[str, str] | No
     # Log to a file, not a pipe, so a chatty server can't block on a full pipe.
     with open(log_path, "wb") as log:
         server = subprocess.Popen(
-            [sys.executable, "-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", str(port)],
+            [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port)],
             cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
         )
     base_url = f"http://127.0.0.1:{port}"

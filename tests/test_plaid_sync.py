@@ -6,7 +6,7 @@ import pytest
 from plaid import PlaidError, Transaction, TransactionsSyncResponse
 from plaid.errors import BadRequestError, TooManyRequestsError
 
-import plaid_sync
+from app.plaid import sync as plaid_sync
 
 
 def txn(transaction_id, **overrides):
@@ -146,7 +146,7 @@ def test_to_row_without_category_or_iso_currency():
 
 @pytest.fixture
 def db_mock():
-    with patch("plaid_sync.db") as mock:
+    with patch("app.plaid.sync.db") as mock:
         yield mock
 
 
@@ -180,7 +180,7 @@ def test_sync_alias_saves_nothing_on_failure(db_mock):
 @pytest.fixture
 def two_banks(monkeypatch):
     monkeypatch.setenv("PLAID_ACCESS_TOKENS", "chase:access-c,amex:access-a")
-    with patch("plaid_sync._shared_client", return_value="client"):
+    with patch("app.plaid.sync._shared_client", return_value="client"):
         yield
 
 
@@ -191,7 +191,7 @@ def test_maybe_sync_does_nothing_without_tokens(db_mock, monkeypatch):
 
 
 def test_maybe_sync_syncs_each_bank_hourly_with_one_deadline(db_mock, two_banks):
-    with patch("plaid_sync.sync_alias") as sync_alias:
+    with patch("app.plaid.sync.sync_alias") as sync_alias:
         plaid_sync.maybe_sync()
     conn = db_mock.connect.return_value.__enter__.return_value
     db_mock.connect.assert_called_once_with(autocommit=True)
@@ -205,7 +205,7 @@ def test_maybe_sync_syncs_each_bank_hourly_with_one_deadline(db_mock, two_banks)
 
 def test_maybe_sync_carries_on_after_a_bank_fails(db_mock, two_banks, caplog):
     error = plaid_error(TooManyRequestsError, "TRANSACTIONS_SYNC_LIMIT")
-    with patch("plaid_sync.sync_alias", side_effect=[error, True]) as sync_alias:
+    with patch("app.plaid.sync.sync_alias", side_effect=[error, True]) as sync_alias:
         plaid_sync.maybe_sync()
     assert sync_alias.call_count == 2
     assert "chase failed: HTTP" in caplog.text
@@ -213,7 +213,7 @@ def test_maybe_sync_carries_on_after_a_bank_fails(db_mock, two_banks, caplog):
 
 
 def test_maybe_sync_stops_at_the_deadline(db_mock, two_banks):
-    with patch("plaid_sync.sync_alias", side_effect=plaid_sync.DeadlineExceeded) as sync_alias:
+    with patch("app.plaid.sync.sync_alias", side_effect=plaid_sync.DeadlineExceeded) as sync_alias:
         plaid_sync.maybe_sync()
     assert sync_alias.call_count == 1
 

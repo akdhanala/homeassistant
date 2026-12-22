@@ -7,7 +7,7 @@ Receives [OwnTracks](https://owntracks.org) location updates over HTTP and store
 ```sh
 export HOMEASSISTANT_DATABASE_URL=postgresql://user:pass@localhost/homeassistant
 export OWNTRACKS_USERS="alice-iphone:<password>,bob-pixel:<password>"
-uv run uvicorn main:app --host 127.0.0.1
+uv run uvicorn app.main:app --host 127.0.0.1
 ```
 
 The `location_history` table is created on startup.
@@ -53,7 +53,7 @@ Transactions from linked banks are pulled with Plaid's [`/transactions/sync`](ht
 4. Backfill once, locally. A first sync can be too slow to run inside a request:
 
    ```sh
-   uv run --env-file .env python plaid_sync.py
+   uv run --env-file .env python -m app.plaid.sync
    ```
 
 After that, each location post from a phone also syncs any bank that hasn't been tried in the last hour. Plaid only checks banks 1–4 times a day, so hourly is plenty. A sync stops after 8 seconds in total and never fails the location update: errors are logged and the next post retries. Amounts use Plaid's sign, so positive means money out of the account.

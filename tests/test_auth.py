@@ -1,6 +1,6 @@
 import pytest
 
-from auth import load_users
+from app.auth import load_users
 
 
 def test_load_users_parses_pairs():

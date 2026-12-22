@@ -3,7 +3,7 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-from main import app
+from app.main import app
 
 
 LOCATION = {"_type": "location", "lat": 48.856826, "lon": 2.292713, "tst": 1766246400}
@@ -27,7 +27,7 @@ def no_plaid(monkeypatch):
 
 @pytest.fixture
 def insert():
-    with patch("db.insert_location") as mock:
+    with patch("app.db.insert_location") as mock:
         yield mock
 
 
@@ -86,7 +86,7 @@ def test_username_comes_from_credentials_not_payload(insert):
 
 @pytest.fixture
 def maybe_sync():
-    with patch("plaid_sync.maybe_sync") as mock:
+    with patch("app.plaid.sync.maybe_sync") as mock:
         yield mock
 
 
@@ -108,7 +108,7 @@ def test_ignored_messages_do_not_trigger_plaid_sync(insert, maybe_sync):
 def test_plaid_sync_failure_does_not_fail_the_update(insert, monkeypatch):
     # The real maybe_sync, with every database call failing.
     monkeypatch.setenv("PLAID_ACCESS_TOKENS", "chase:access-x")
-    with patch("plaid_sync.db.connect", side_effect=RuntimeError("db down")):
+    with patch("app.plaid.sync.db.connect", side_effect=RuntimeError("db down")):
         response = client.post("/owntracks/update", json=LOCATION)
     assert response.status_code == 200
     assert response.json() == []

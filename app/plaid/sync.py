@@ -3,7 +3,7 @@
 Run a full sync of every bank in PLAID_ACCESS_TOKENS (e.g. the first
 backfill, which may be too slow to run inside a request):
 
-    uv run --env-file .env python plaid_sync.py
+    uv run --env-file .env python -m app.plaid.sync
 """
 
 import functools
@@ -19,8 +19,8 @@ import psycopg
 from plaid import Plaid, Transaction
 from plaid.core.api_error import ApiError
 
-import db
-import plaid_client
+from app import db
+from app.plaid import client as plaid_client
 
 
 log = logging.getLogger(__name__)
