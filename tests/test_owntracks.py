@@ -1,9 +1,10 @@
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.repositories.locations import get_location_repository
 
 
 LOCATION = {"_type": "location", "lat": 48.856826, "lon": 2.292713, "tst": 1766246400}
@@ -25,10 +26,13 @@ def no_plaid(monkeypatch):
     monkeypatch.delenv("PLAID_ACCESS_TOKENS", raising=False)
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def insert():
-    with patch("app.db.insert_location") as mock:
-        yield mock
+    """The location repository's `add`; no test here touches a database."""
+    repo = MagicMock()
+    app.dependency_overrides[get_location_repository] = lambda: repo
+    yield repo.add
+    del app.dependency_overrides[get_location_repository]
 
 
 def test_location_is_stored(insert):

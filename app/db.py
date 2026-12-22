@@ -1,8 +1,11 @@
 import os
+from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
+from typing import Annotated
 
 import psycopg
+from fastapi import Depends
 from psycopg.types.json import Jsonb
 
 
@@ -18,14 +21,18 @@ def init_schema() -> None:
         conn.execute(SCHEMA)
 
 
-def insert_location(username: str, latitude: float, longitude: float, tst: int) -> None:
-    """Store one fix from `username`; `tst` is the GPS fix time in epoch seconds."""
-    with connect() as conn:
-        conn.execute(
-            "INSERT INTO location_history (username, latitude, longitude, recorded_at)"
-            " VALUES (%s, %s, %s, to_timestamp(%s))",
-            (username, latitude, longitude, tst),
-        )
+def get_connection() -> Iterator[psycopg.Connection]:
+    """FastAPI dependency: an autocommit connection for one request.
+
+    Each statement commits on its own; wrap related writes in
+    `conn.transaction()`. Closed before the response is sent (scope
+    "function"), so the client never sees success for an unsaved write.
+    """
+    with connect(autocommit=True) as conn:
+        yield conn
+
+
+ConnDep = Annotated[psycopg.Connection, Depends(get_connection, scope="function")]
 
 
 def claim_sync(
