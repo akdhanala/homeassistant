@@ -89,6 +89,12 @@ def _wait_until_healthy(server: subprocess.Popen, base_url: str, log_path: Path)
 
 
 @pytest.fixture(scope="session")
+def start_server():
+    """`run_server`, for test modules that need a server with other settings."""
+    return run_server
+
+
+@pytest.fixture(scope="session")
 def server(database_url, tmp_path_factory):
     """Base URL of a server with Plaid unset."""
     with run_server(database_url, tmp_path_factory.mktemp("server") / "uvicorn.log") as url:
