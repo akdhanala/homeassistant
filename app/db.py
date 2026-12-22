@@ -63,17 +63,3 @@ def alembic_config(engine: Engine | None = None) -> Config:
 def init_schema() -> None:
     """Run any migrations the database hasn't had yet."""
     command.upgrade(alembic_config(), "head")
-
-
-def get_connection() -> Iterator[psycopg.Connection]:
-    """FastAPI dependency: an autocommit connection for one request.
-
-    Each statement commits on its own; wrap related writes in
-    `conn.transaction()`. Closed before the response is sent (scope
-    "function"), so the client never sees success for an unsaved write.
-    """
-    with connect(autocommit=True) as conn:
-        yield conn
-
-
-ConnDep = Annotated[psycopg.Connection, Depends(get_connection, scope="function")]

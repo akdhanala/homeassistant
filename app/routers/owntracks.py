@@ -5,6 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ValidationError
 
 from app.auth import PhoneDep
+from app.db import SessionDep
 from app.plaid import sync as plaid_sync
 from app.repositories.locations import LocationRepositoryDep
 
@@ -23,6 +24,7 @@ class Location(BaseModel):
 @router.post("/update")
 def owntracks_update(
     username: PhoneDep,
+    session: SessionDep,
     locations: LocationRepositoryDep,
     payload: Annotated[dict | None, Body()] = None,
 ) -> list:
@@ -34,9 +36,10 @@ def owntracks_update(
         location = Location.model_validate(payload)
     except ValidationError as e:
         raise RequestValidationError(e.errors()) from e
-    locations.add(username, location.lat, location.lon, location.tst)
+    with session.begin():
+        locations.add(username, location.lat, location.lon, location.tst)
     # Phones post regularly, so use them to keep bank transactions fresh
     # (Vercel has no background workers on Hobby). The location is already
-    # stored and maybe_sync never raises, so this can't fail the update.
+    # committed and maybe_sync never raises, so this can't fail the update.
     plaid_sync.maybe_sync()
     return []

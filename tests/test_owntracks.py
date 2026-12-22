@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
+from app.db import get_session
 from app.main import app
 from app.repositories.locations import get_location_repository
 
@@ -24,6 +25,14 @@ def users():
 def no_plaid(monkeypatch):
     # Keep a developer's real Plaid config out of these tests.
     monkeypatch.delenv("PLAID_ACCESS_TOKENS", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def session():
+    mock = MagicMock()
+    app.dependency_overrides[get_session] = lambda: mock
+    yield mock
+    del app.dependency_overrides[get_session]
 
 
 @pytest.fixture(autouse=True)
@@ -94,13 +103,14 @@ def maybe_sync():
         yield mock
 
 
-def test_location_triggers_plaid_sync_after_storing(insert, maybe_sync):
+def test_location_is_committed_before_plaid_sync(insert, session, maybe_sync):
     order = []
     insert.side_effect = lambda *a: order.append("insert")
+    session.begin.return_value.__exit__.side_effect = lambda *a: order.append("commit")
     maybe_sync.side_effect = lambda: order.append("sync")
     response = client.post("/owntracks/update", json=LOCATION)
     assert response.status_code == 200
-    assert order == ["insert", "sync"]
+    assert order == ["insert", "commit", "sync"]
 
 
 def test_ignored_messages_do_not_trigger_plaid_sync(insert, maybe_sync):
