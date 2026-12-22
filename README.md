@@ -64,6 +64,26 @@ After that, each location post from a phone also syncs any bank that hasn't been
 uv run pytest
 ```
 
+### End-to-end tests
+
+These run the app as a real server against Postgres 17, which [Testcontainers](https://testcontainers.com) starts in Docker. They're left out of `uv run pytest`; run them with:
+
+```sh
+uv run pytest -m e2e
+```
+
+They're skipped if Docker isn't running. With Colima, Testcontainers mounts the socket from inside the VM (`/var/run/docker.sock`), so nothing extra is needed.
+
+The Plaid sync tests call Plaid's sandbox and read credentials only from `.env.test`, never from `.env`. Create it with your **sandbox** keys:
+
+```sh
+PLAID_CLIENT_ID=...
+PLAID_SECRET=...      # the sandbox secret
+PLAID_ENV=sandbox     # anything else fails the tests
+```
+
+Without `.env.test` those tests are skipped. Each run links a new sandbox bank and removes it afterwards. `.gitignore` covers every `.env*` file.
+
 ## License
 
 [MIT](LICENSE)
