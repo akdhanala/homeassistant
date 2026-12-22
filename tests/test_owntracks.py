@@ -122,7 +122,7 @@ def test_ignored_messages_do_not_trigger_plaid_sync(insert, maybe_sync):
 def test_plaid_sync_failure_does_not_fail_the_update(insert, monkeypatch):
     # The real maybe_sync, with every database call failing.
     monkeypatch.setenv("PLAID_ACCESS_TOKENS", "chase:access-x")
-    with patch("app.plaid.sync.db.connect", side_effect=RuntimeError("db down")):
+    with patch("app.plaid.sync.db.new_session", side_effect=RuntimeError("db down")):
         response = client.post("/owntracks/update", json=LOCATION)
     assert response.status_code == 200
     assert response.json() == []
