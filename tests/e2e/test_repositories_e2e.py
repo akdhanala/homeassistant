@@ -1,0 +1,109 @@
+"""The Plaid repositories against Postgres. Locations are covered by the
+OwnTracks tests."""
+
+from datetime import date, timedelta
+from decimal import Decimal
+from unittest.mock import patch
+
+import pytest
+from sqlalchemy.orm import Session
+
+from app.db import make_engine
+from app.plaid import sync as plaid_sync
+from app.repositories.plaid_sync import PlaidSyncRepository
+from app.repositories.transactions import TransactionRepository
+
+
+pytestmark = pytest.mark.e2e
+
+HOUR = timedelta(hours=1)
+
+
+@pytest.fixture
+def session(db, database_url):
+    db.execute("TRUNCATE plaid_sync, transactions")
+    with Session(make_engine(database_url)) as session:
+        yield session
+
+
+def row(transaction_id, **overrides):
+    return {
+        "transaction_id": transaction_id,
+        "account_id": "acct",
+        "date": date(2026, 12, 1),
+        "authorized_date": None,
+        "amount": Decimal("12.34"),
+        "currency": "USD",
+        "name": "COFFEE SHOP 123",
+        "merchant_name": None,
+        "category": None,
+        "category_detail": None,
+        "pending": True,
+        "raw": {"id": transaction_id, "tags": ["a"]},
+        **overrides,
+    }
+
+
+def claim(session, min_interval=HOUR):
+    with session.begin():
+        return PlaidSyncRepository(session).claim("chase", min_interval)
+
+
+def upsert(session, *rows):
+    with session.begin():
+        TransactionRepository(session).upsert_many("chase", list(rows))
+
+
+def test_claim_succeeds_once_per_interval(session, db):
+    assert claim(session) == (True, None)
+    assert claim(session) == (False, None)
+    with session.begin():
+        PlaidSyncRepository(session).save_cursor("chase", "c1")
+    assert db.execute("SELECT last_synced_at IS NOT NULL FROM plaid_sync").fetchone() == (True,)
+    db.execute("UPDATE plaid_sync SET last_attempt_at = now() - interval '61 minutes'")
+    assert claim(session) == (True, "c1")
+    assert claim(session) == (False, None)
+    assert claim(session, timedelta(0)) == (True, "c1")
+
+
+def test_upsert_inserts_then_updates_every_column(session, db):
+    upsert(session, row("t1"), row("t2"))
+    db.execute("UPDATE transactions SET updated_at = 'epoch'")
+    changed = row(
+        "t1", account_id="acct2", date=date(2026, 12, 2), authorized_date=date(2026, 12, 1),
+        amount=Decimal("-5.00"), currency="EUR", name="CAFE", merchant_name="Cafe",
+        category="FOOD", category_detail="FOOD_COFFEE", pending=False, raw={"id": "new"},
+    )
+    upsert(session, changed)
+    columns = ", ".join(changed)
+    stored = db.execute(f"SELECT {columns} FROM transactions WHERE transaction_id = 't1'").fetchone()
+    assert dict(zip(changed, stored)) == changed
+    touched = db.execute(
+        "SELECT transaction_id, alias, updated_at > 'epoch' FROM transactions ORDER BY 1"
+    ).fetchall()
+    assert touched == [("t1", "chase", True), ("t2", "chase", False)]
+
+
+def test_last_row_wins_when_a_transaction_repeats(session, db):
+    upsert(session, row("t1"), row("t1", amount=Decimal("99.00")))
+    assert db.execute("SELECT amount FROM transactions").fetchall() == [(Decimal("99.00"),)]
+
+
+def test_delete_many(session, db):
+    upsert(session, row("t1"), row("t2"), row("t3"))
+    with session.begin():
+        TransactionRepository(session).delete_many(["t1", "t3", "unknown"])
+    assert db.execute("SELECT transaction_id FROM transactions").fetchall() == [("t2",)]
+
+
+def test_failed_save_keeps_the_claim_but_no_changes(session, db):
+    changes = plaid_sync.Changes(upserts=["t1"], removed_ids=[], next_cursor="c1")
+    with (
+        patch("app.plaid.sync.fetch_changes", return_value=changes),
+        patch("app.plaid.sync.to_row", side_effect=row),
+        patch.object(PlaidSyncRepository, "save_cursor", side_effect=RuntimeError),
+        pytest.raises(RuntimeError),
+    ):
+        plaid_sync.sync_alias(session, None, "chase", "access-x", HOUR)
+    assert db.execute("SELECT count(*) FROM transactions").fetchone() == (0,)
+    assert db.execute("SELECT alias, cursor FROM plaid_sync").fetchall() == [("chase", None)]
