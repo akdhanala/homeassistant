@@ -150,31 +150,59 @@ def db_mock():
         yield mock
 
 
-def test_sync_alias_saves_changes_and_cursor(db_mock):
-    db_mock.claim_sync.return_value = (True, "c0")
+@pytest.fixture
+def repos():
+    """The sync state and transaction repositories sync_alias builds."""
+    with (
+        patch("app.plaid.sync.PlaidSyncRepository") as sync_state,
+        patch("app.plaid.sync.TransactionRepository") as transactions,
+    ):
+        yield sync_state.return_value, transactions.return_value
+
+
+def test_sync_alias_saves_changes_and_cursor_in_one_transaction(repos):
+    sync_state, transactions = repos
+    sync_state.claim.return_value = (True, "c0")
     client = client_returning(page("c1", False, added=[txn("t1")], removed=["t0"]))
-    conn = object()
+    conn = MagicMock()
+    in_transaction = []
+    conn.transaction.return_value.__enter__.side_effect = lambda: in_transaction.append(True)
+    conn.transaction.return_value.__exit__.side_effect = lambda *a: in_transaction.clear()
+    saved = []
+    transactions.upsert_many.side_effect = lambda alias, rows: saved.append(
+        ("upsert", alias, [r["transaction_id"] for r in rows], bool(in_transaction)))
+    transactions.delete_many.side_effect = lambda ids: saved.append(("delete", ids, bool(in_transaction)))
+    sync_state.save_cursor.side_effect = lambda alias, cursor: saved.append(
+        ("cursor", alias, cursor, bool(in_transaction)))
     assert plaid_sync.sync_alias(conn, client, "chase", "access-x", timedelta(hours=1))
-    db_mock.claim_sync.assert_called_once_with(conn, "chase", timedelta(hours=1))
-    _, alias, rows, removed, cursor = db_mock.apply_sync.call_args.args
-    assert (alias, [r["transaction_id"] for r in rows], removed, cursor) == ("chase", ["t1"], ["t0"], "c1")
+    sync_state.claim.assert_called_once_with("chase", timedelta(hours=1))
+    assert saved == [
+        ("upsert", "chase", ["t1"], True),
+        ("delete", ["t0"], True),
+        ("cursor", "chase", "c1", True),
+    ]
     assert cursors_sent(client) == ["c0"]
 
 
-def test_sync_alias_skips_when_recently_attempted(db_mock):
-    db_mock.claim_sync.return_value = (False, None)
+def test_sync_alias_skips_when_recently_attempted(repos):
+    sync_state, transactions = repos
+    sync_state.claim.return_value = (False, None)
     client = client_returning()
-    assert not plaid_sync.sync_alias(object(), client, "chase", "access-x", timedelta(hours=1))
+    assert not plaid_sync.sync_alias(MagicMock(), client, "chase", "access-x", timedelta(hours=1))
     client.transactions.sync.assert_not_called()
-    db_mock.apply_sync.assert_not_called()
+    sync_state.save_cursor.assert_not_called()
+    transactions.upsert_many.assert_not_called()
 
 
-def test_sync_alias_saves_nothing_on_failure(db_mock):
-    db_mock.claim_sync.return_value = (True, "c0")
+def test_sync_alias_saves_nothing_on_failure(repos):
+    sync_state, transactions = repos
+    sync_state.claim.return_value = (True, "c0")
     client = client_returning(page("c1", True), plaid_error(TooManyRequestsError, "TRANSACTIONS_SYNC_LIMIT"))
     with pytest.raises(TooManyRequestsError):
-        plaid_sync.sync_alias(object(), client, "chase", "access-x", timedelta(hours=1))
-    db_mock.apply_sync.assert_not_called()
+        plaid_sync.sync_alias(MagicMock(), client, "chase", "access-x", timedelta(hours=1))
+    sync_state.save_cursor.assert_not_called()
+    transactions.upsert_many.assert_not_called()
+    transactions.delete_many.assert_not_called()
 
 
 @pytest.fixture

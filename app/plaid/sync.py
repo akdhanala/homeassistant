@@ -21,6 +21,8 @@ from plaid.core.api_error import ApiError
 
 from app import db
 from app.plaid import client as plaid_client
+from app.repositories.plaid_sync import PlaidSyncRepository
+from app.repositories.transactions import TransactionRepository
 
 
 log = logging.getLogger(__name__)
@@ -124,17 +126,23 @@ def sync_alias(
 ) -> bool:
     """Sync one bank unless it was attempted within `min_interval`.
 
-    Returns whether it synced. `conn` must be autocommit (see db.claim_sync).
+    Returns whether it synced. `conn` must be autocommit (see
+    PlaidSyncRepository.claim).
     On any failure nothing is saved but the attempt, so the next try starts
     from the same cursor.
     """
-    claimed, cursor = db.claim_sync(conn, alias, min_interval)
+    sync_state = PlaidSyncRepository(conn)
+    claimed, cursor = sync_state.claim(alias, min_interval)
     if not claimed:
         return False
     changes = fetch_changes(client, access_token, cursor, deadline)
-    db.apply_sync(
-        conn, alias, [to_row(t) for t in changes.upserts], changes.removed_ids, changes.next_cursor
-    )
+    # Save the changes and the new cursor together, so the cursor never
+    # moves past changes that weren't saved.
+    transactions = TransactionRepository(conn)
+    with conn.transaction():
+        transactions.upsert_many(alias, [to_row(t) for t in changes.upserts])
+        transactions.delete_many(changes.removed_ids)
+        sync_state.save_cursor(alias, changes.next_cursor)
     log.info(
         "Synced %s: %d added/modified, %d removed",
         alias, len(changes.upserts), len(changes.removed_ids),
