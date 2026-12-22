@@ -16,6 +16,18 @@
         "hooks": [
           { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/plan-path.sh" }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(git commit *)",
+            "command": "\"${CLAUDE_PROJECT_DIR}\"/.claude/hooks/pre-commit-e2e.sh",
+            "timeout": 900,
+            "onFailure": "block"
+          }
+        ]
       }
     ]
   }
