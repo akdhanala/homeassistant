@@ -6,10 +6,10 @@ __pycache__
 # Claude Code: personal settings stay out of git
 .claude/settings.local.json
 
-# Environments
-.env
-# Backups made by plaid-setup.sh and `plaid keys write --force`; they hold secrets.
-.env.bak*
+# Environments: every env file (.env, .env.test, and the backups made by
+# plaid-setup.sh and `plaid keys write --force`) holds secrets.
+.env*
+!.env*.example
 .venv 
 env/ 
 venv/ 

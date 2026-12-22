@@ -15,8 +15,13 @@ dependencies = [
 dev = [
     "httpx2>=2.18.1",
     "pytest>=9.2.0",
+    "python-dotenv>=1.2.4",
+    "testcontainers[postgres]>=4.15.0",
 ]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+# End-to-end tests start Postgres in Docker; run them with `uv run pytest -m e2e`.
+addopts = "-m 'not e2e'"
+markers = ["e2e: runs the app as a real server against Postgres in Docker"]
