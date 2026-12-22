@@ -63,3 +63,7 @@ After that, each location post from a phone also syncs any bank that hasn't been
 ```sh
 uv run pytest
 ```
+
+## License
+
+[MIT](LICENSE)
