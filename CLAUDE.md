@@ -8,4 +8,4 @@ The project uses [uv](https://docs.astral.sh/uv/) (`uv.lock`) and Python 3.14 (`
 
 ## Plans
 
-Whenever you are asked to create a plan, write it as a Markdown file in the workspace temp folder, `/tmp/vscode-homeassistant` (`$WORKSPACE_TMP`, set up by `homeassistant.code-workspace`), not in the repo.
+Whenever you are asked to create a plan, write it as a Markdown file in the workspace temp folder, `/tmp/vscode-homeassistant` (`$WORKSPACE_TMP`, set up by `homeassistant.code-workspace`), not in the repo. If you are working on an Github Issue, output the plan in the comments of that Issue.
