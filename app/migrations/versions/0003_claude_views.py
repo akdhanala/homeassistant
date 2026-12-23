@@ -1,6 +1,6 @@
 """Add the views Claude can query
 
-They leave out where phones were and what was bought. The README's
+They leave out where phones were and what was bought. The
 claude_reader login can read these views but not the tables behind them, so
 think about what a new column reveals before adding it here.
 

@@ -1,4 +1,5 @@
-# The MCP server that lets Claude query the database (see the README).
+# The MCP server that lets Claude query the database.
+# .env.claude sets CLAUDE_DATABASE_URL, the claude_reader login's URL.
 # Read-only mode is a second layer: what the claude_reader login may read is
 # the real limit.
 

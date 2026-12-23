@@ -1,7 +1,4 @@
-"""The views Claude can query, and the README's login that can read only them."""
-
-import re
-from pathlib import Path
+"""The views Claude can query, and the login that can read only them."""
 
 import psycopg
 import pytest
@@ -11,7 +8,16 @@ from psycopg.types.json import Jsonb
 
 pytestmark = pytest.mark.e2e
 
-README = Path(__file__).resolve().parents[2] / "README.md"
+# How to create Claude's login. Run it as the user the app connects as, so that
+# views added later are covered too.
+CREATE_READER = """
+CREATE ROLE claude_reader LOGIN PASSWORD '<password>';
+ALTER ROLE claude_reader SET default_transaction_read_only = on;
+ALTER ROLE claude_reader SET statement_timeout = '10s';
+GRANT USAGE ON SCHEMA claude TO claude_reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA claude TO claude_reader;
+ALTER DEFAULT PRIVILEGES IN SCHEMA claude GRANT SELECT ON TABLES TO claude_reader;
+"""
 COLUMNS = {
     "locations": {
         "id", "username", "recorded_at", "created_at", "accuracy", "velocity", "battery",
@@ -28,9 +34,8 @@ COLUMNS = {
 
 @pytest.fixture
 def reader(db, database_url):
-    """A connection as claude_reader, created with the SQL in the README."""
-    setup = re.search(r"```sql\n(\s*CREATE ROLE claude_reader.*?)```", README.read_text(), re.DOTALL)
-    db.execute(setup[1])
+    """A connection as claude_reader."""
+    db.execute(CREATE_READER)
     try:
         with psycopg.connect(
             database_url, user="claude_reader", password="<password>", autocommit=True
