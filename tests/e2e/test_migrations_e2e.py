@@ -26,8 +26,8 @@ def engine(database_url):
         conn.execute(text("DROP DATABASE migrations_test WITH (FORCE)"))
 
 
-def upgrade(engine):
-    command.upgrade(alembic_config(engine), "head")
+def upgrade(engine, revision="head"):
+    command.upgrade(alembic_config(engine), revision)
 
 
 def test_empty_database_ends_up_matching_the_models(engine):
@@ -45,6 +45,22 @@ def test_pre_alembic_database_keeps_its_rows_and_matches_the_models(engine):
     command.check(alembic_config(engine))
     with engine.connect() as conn:
         assert conn.execute(text("SELECT alias, cursor FROM plaid_sync")).all() == [("chase", "c0")]
+
+
+def test_expanding_location_history_keeps_its_rows(engine):
+    upgrade(engine, "0001")
+    old = {"id": 1, "username": "alice-iphone", "latitude": 48.85, "longitude": 2.29}
+    with engine.begin() as conn:
+        conn.execute(
+            text("INSERT INTO location_history VALUES (:id, :username, :latitude, :longitude, now())"),
+            old,
+        )
+    upgrade(engine, "0002")
+    with engine.connect() as conn:
+        row = dict(conn.execute(text("SELECT * FROM location_history")).mappings().one())
+    assert row.pop("recorded_at") is not None
+    assert {k: v for k, v in row.items() if v is not None} == old
+    assert len(row) == len(old) + 19
 
 
 def test_check_notices_a_difference_from_the_models(engine):
