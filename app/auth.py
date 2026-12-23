@@ -1,11 +1,18 @@
+import os
 import secrets
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, status
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi.security import (
+    HTTPAuthorizationCredentials,
+    HTTPBasic,
+    HTTPBasicCredentials,
+    HTTPBearer,
+)
 
 
 _basic = HTTPBasic()
+_bearer = HTTPBearer(auto_error=False)
 
 # Compared against when the username is unknown, so a miss takes as long as a
 # wrong password and response timing doesn't reveal which usernames exist.
@@ -49,3 +56,18 @@ def require_phone(
 
 PhoneDep = Annotated[str, Depends(require_phone)]
 """The authenticated phone's username; rejects the request with 401 otherwise."""
+
+
+def require_cron_secret(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> None:
+    """FastAPI dependency: 401 unless the bearer token is CRON_SECRET, which
+    Vercel sends with scheduled requests. If it's unset, nobody gets in."""
+    expected = os.environ.get("CRON_SECRET", "")
+    given = credentials.credentials if credentials else ""
+    if not expected or not secrets.compare_digest(given.encode(), expected.encode()):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid credentials",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
