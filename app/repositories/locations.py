@@ -14,14 +14,20 @@ class LocationRepository:
     def __init__(self, session: Session):
         self.session = session
 
-    def add(self, username: str, latitude: float, longitude: float, tst: int) -> None:
-        """Store one fix from `username`; `tst` is the GPS fix time in epoch seconds."""
+    def add(
+        self, username: str, latitude: float, longitude: float, tst: int, details: dict
+    ) -> None:
+        """Store one fix from `username`; `tst` is the GPS fix time in epoch seconds.
+
+        `details` holds values for the table's other columns, by column name.
+        """
         self.session.add(
             LocationHistory(
                 username=username,
                 latitude=latitude,
                 longitude=longitude,
                 recorded_at=func.to_timestamp(tst),
+                **details,
             )
         )
 
