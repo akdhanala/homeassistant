@@ -1,4 +1,4 @@
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -44,11 +44,45 @@ def insert():
     del app.dependency_overrides[get_location_repository]
 
 
+def sent_details(insert):
+    """The optional columns passed to the repository, without the None ones."""
+    details = insert.call_args.args[4]
+    return {k: v for k, v in details.items() if v is not None}
+
+
 def test_location_is_stored(insert):
     response = client.post("/owntracks/update", json={**LOCATION, "batt": 11})
     assert response.status_code == 200
     assert response.json() == []
-    insert.assert_called_once_with("alice-iphone", 48.856826, 2.292713, 1766246400)
+    insert.assert_called_once_with("alice-iphone", 48.856826, 2.292713, 1766246400, ANY)
+    assert sent_details(insert) == {"battery": 11}
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"acc": "far"},
+        {"acc": 2**31},
+        {"batt": None},
+        {"p": "high"},
+        {"ssid": 5},
+        {"poi": "nul\0"},
+        {"inregions": "Home"},
+        {"inregions": ["Home", 1]},
+        {"created_at": "yesterday"},
+        {"created_at": 10**30},
+    ],
+    ids=str,
+)
+def test_bad_optional_field_is_dropped_but_the_location_is_kept(insert, bad):
+    response = client.post("/owntracks/update", json={**LOCATION, **bad, "vel": 5})
+    assert response.status_code == 200
+    assert sent_details(insert) == {"velocity": 5}
+
+
+def test_zero_and_empty_values_are_kept(insert):
+    client.post("/owntracks/update", json={**LOCATION, "vel": 0, "inregions": []})
+    assert sent_details(insert) == {"velocity": 0, "regions": []}
 
 
 def test_other_type_is_ignored(insert):
@@ -94,7 +128,7 @@ def test_username_comes_from_credentials_not_payload(insert):
     payload = {**LOCATION, "tid": "AL", "topic": "owntracks/alice-iphone/phone"}
     response = client.post("/owntracks/update", json=payload, auth=("bob-pixel", "pw2"))
     assert response.status_code == 200
-    insert.assert_called_once_with("bob-pixel", 48.856826, 2.292713, 1766246400)
+    insert.assert_called_once_with("bob-pixel", 48.856826, 2.292713, 1766246400, ANY)
 
 
 @pytest.fixture

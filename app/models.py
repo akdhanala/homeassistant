@@ -5,7 +5,7 @@ import datetime as dt
 from decimal import Decimal
 
 from sqlalchemy import BigInteger, DateTime, Double, Index, Numeric, Text, func
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -14,17 +14,47 @@ class Base(DeclarativeBase):
         str: Text,
         float: Double,
         dt.datetime: DateTime(timezone=True),
+        list[str]: ARRAY(Text),
     }
 
 
 class LocationHistory(Base):
+    """Locations from the OwnTracks iOS app. NULL means the phone didn't send
+    the field, or sent something unusable."""
+
     __tablename__ = "location_history"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     username: Mapped[str]
     latitude: Mapped[float]
     longitude: Mapped[float]
+    # When the GPS fix was taken.
     recorded_at: Mapped[dt.datetime]
+    # When the phone built the message; sent only if over a second from the fix.
+    created_at: Mapped[dt.datetime | None]
+    accuracy: Mapped[int | None]  # meters
+    altitude: Mapped[int | None]  # meters above sea level
+    vertical_accuracy: Mapped[int | None]  # meters
+    velocity: Mapped[int | None]  # km/h
+    course: Mapped[int | None]  # degrees
+    pressure: Mapped[float | None]  # kPa
+    battery: Mapped[int | None]  # percent
+    # 1 unplugged, 2 charging, 3 full.
+    battery_status: Mapped[int | None]
+    # -1 quiet, 0 manual, 1 significant, 2 move.
+    monitoring_mode: Mapped[int | None]
+    # Why it was sent, such as "u" (by the user), "p" (ping) or "c" (region).
+    trigger: Mapped[str | None]
+    # "w" Wi-Fi, "m" mobile, "o" offline.
+    connection: Mapped[str | None]
+    ssid: Mapped[str | None]
+    bssid: Mapped[str | None]
+    # The regions the phone is in, by name and by ID.
+    regions: Mapped[list[str] | None]
+    region_ids: Mapped[list[str] | None]
+    motion_activities: Mapped[list[str] | None]
+    poi: Mapped[str | None]
+    tag: Mapped[str | None]
 
 
 class PlaidSync(Base):

@@ -22,6 +22,8 @@ python -c "import secrets; print(secrets.token_urlsafe(24))"
 
 In the OwnTracks app: Settings → Mode **HTTP**, URL `https://<host>/owntracks/update`, and under *Identification* enter that phone's username and password (on iOS also turn on *Authentication*). A wrong password gets a 401, which the app queues and retries, so fix it on the phone to clear the backlog.
 
+Each location is stored in `location_history` with whatever else the phone sends, such as battery level, the regions it's in and any point of interest name; photos aren't kept. Altitude, speed, course, pressure, motion, connection and monitoring mode, plus the name and access point of the phone's Wi-Fi network, are sent only if extended data is turned on in the app's settings.
+
 ### HTTPS
 
 Basic auth sends the password in the clear, so expose the app only through a TLS reverse proxy. With [Caddy](https://caddyserver.com), which gets a certificate automatically:
