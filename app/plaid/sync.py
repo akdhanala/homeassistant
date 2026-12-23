@@ -13,6 +13,7 @@ import time
 from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
+from enum import Enum
 
 from plaid import Plaid, Transaction
 from plaid.core.api_error import ApiError
@@ -171,6 +172,31 @@ def sync_all() -> bool:
                 log.exception("Plaid sync of %s failed", alias)
                 ok = False
     return ok
+
+
+class Outcome(Enum):
+    SYNCED = "synced"
+    SKIPPED = "skipped"  # attempted in the last MIN_INTERVAL
+    FAILED = "failed"
+
+
+def sync_one(alias: str, access_token: str) -> Outcome:
+    """Sync one bank unless it was attempted in the last MIN_INTERVAL.
+    Failures are logged. Broken configuration raises."""
+    client = plaid_client.shared_client()
+    deadline = time.monotonic() + BUDGET_SECONDS
+    try:
+        with db.new_session() as session:
+            synced = sync_alias(session, client, alias, access_token, MIN_INTERVAL, deadline)
+    except DeadlineExceeded:
+        log.error("Plaid sync of %s ran out of time", alias)
+    except ApiError as e:
+        log.error("Plaid sync of %s failed: %s", alias, describe(e))
+    except Exception:
+        log.exception("Plaid sync of %s failed", alias)
+    else:
+        return Outcome.SYNCED if synced else Outcome.SKIPPED
+    return Outcome.FAILED
 
 
 def main() -> int:

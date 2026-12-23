@@ -253,3 +253,24 @@ def test_sync_all_fails_if_no_time_is_left_for_a_bank(db_mock, two_banks):
     ):
         assert not plaid_sync.sync_all()
     assert sync_alias.call_count == 1
+
+
+@pytest.mark.parametrize(
+    ("result", "outcome"),
+    [
+        ([True], plaid_sync.Outcome.SYNCED),
+        ([False], plaid_sync.Outcome.SKIPPED),
+        (plaid_sync.DeadlineExceeded, plaid_sync.Outcome.FAILED),
+        (plaid_error(TooManyRequestsError, "TRANSACTIONS_SYNC_LIMIT"), plaid_sync.Outcome.FAILED),
+        (RuntimeError("db down"), plaid_sync.Outcome.FAILED),
+    ],
+    ids=["synced", "skipped", "out-of-time", "plaid", "database"],
+)
+def test_sync_one_reports_the_outcome(db_mock, two_banks, caplog, result, outcome):
+    with patch("app.plaid.sync.sync_alias", side_effect=result) as sync_alias:
+        assert plaid_sync.sync_one("chase", "access-c") is outcome
+    session = db_mock.new_session.return_value.__enter__.return_value
+    assert sync_alias.call_args.args[:5] == (
+        session, "client", "chase", "access-c", timedelta(minutes=10))
+    assert ("chase" in caplog.text) == (outcome is plaid_sync.Outcome.FAILED)
+    assert "access-c" not in caplog.text
