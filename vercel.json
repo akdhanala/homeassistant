@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "plaid-sync": {
+      "schedule": "0 */6 * * *",
+      "path": "/plaid/sync",
+      "requestMethod": "POST"
+    }
+  }
+}

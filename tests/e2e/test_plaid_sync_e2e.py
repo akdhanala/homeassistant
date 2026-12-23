@@ -1,4 +1,4 @@
-"""Plaid sync triggered by a location post, against Plaid's sandbox.
+"""POST /plaid/sync, against Plaid's sandbox.
 
 Credentials come only from .env.test (see the README), never from
 .env or the shell, and must be sandbox keys.
@@ -23,6 +23,8 @@ LOCATION = {"_type": "location", "lat": 48.856826, "lon": 2.292713, "tst": 17662
 # A sandbox token that Plaid rejects, so its sync fails.
 INVALID_TOKEN = "access-sandbox-00000000-0000-0000-0000-000000000000"
 READY_TIMEOUT_SECONDS = 60.0
+SETTLE_SECONDS = 6.0
+CRON_SECRET = "e2e-cron-secret-0123456789"
 
 
 @pytest.fixture(scope="session")
@@ -61,21 +63,32 @@ def access_token(plaid):
     )
     token = plaid.item.exchange_public_token(public_token=public.public_token).access_token
     deadline = time.monotonic() + READY_TIMEOUT_SECONDS
-    while plaid.transactions.sync(access_token=token).transactions_update_status != (
-        "HISTORICAL_UPDATE_COMPLETE"
-    ):
-        if time.monotonic() >= deadline:
+    # Plaid reports the history complete a few seconds before it returns all of
+    # it, so also wait for the number of transactions to stop changing.
+    count, changed_at = 0, time.monotonic()
+    while True:
+        page = plaid.transactions.sync(access_token=token, count=plaid_sync.PAGE_SIZE)
+        now = time.monotonic()
+        if len(page.added) != count:
+            count, changed_at = len(page.added), now
+        complete = page.transactions_update_status == "HISTORICAL_UPDATE_COMPLETE"
+        if complete and count and now - changed_at >= SETTLE_SECONDS:
+            break
+        if now >= deadline:
             pytest.fail("Sandbox Item's transaction history wasn't ready in time")
-        time.sleep(2)
+        time.sleep(1)
     yield token
     plaid.item.remove(access_token=token)
 
 
 @pytest.fixture(scope="module")
 def plaid_server(start_server, database_url, tmp_path_factory, plaid_env, access_token):
-    # The broken bank goes first: it fails fast, so the 8 s sync budget can't
-    # run out before it's tried.
-    env = {**plaid_env, "PLAID_ACCESS_TOKENS": f"broken:{INVALID_TOKEN},sandbox:{access_token}"}
+    # The broken bank goes first, so the tests show that the next one still syncs.
+    env = {
+        **plaid_env,
+        "PLAID_ACCESS_TOKENS": f"broken:{INVALID_TOKEN},sandbox:{access_token}",
+        "CRON_SECRET": CRON_SECRET,
+    }
     log_path = tmp_path_factory.mktemp("plaid_server") / "uvicorn.log"
     with start_server(database_url, log_path, env) as url:
         yield url
@@ -86,12 +99,10 @@ def empty_plaid_tables(db, plaid_server):
     db.execute("TRUNCATE plaid_sync, transactions")
 
 
-def post_location(server):
-    response = httpx.post(
-        f"{server}/owntracks/update", json=LOCATION, auth=("alice-iphone", "pw1"), timeout=30.0
+def post_sync(server, secret=CRON_SECRET):
+    return httpx.post(
+        f"{server}/plaid/sync", headers={"Authorization": f"Bearer {secret}"}, timeout=60.0
     )
-    assert response.status_code == 200
-    assert response.json() == []
 
 
 def sync_state(db, alias):
@@ -100,33 +111,42 @@ def sync_state(db, alias):
     ).fetchone()
 
 
-def test_location_post_syncs_transactions(plaid_server, db):
-    post_location(plaid_server)
-    assert db.execute("SELECT count(*) FROM location_history").fetchone()[0] == 1
+def test_sync_stores_transactions_and_reports_the_broken_bank(plaid_server, db):
+    assert post_sync(plaid_server).status_code == 500
     cursor, _, last_synced_at = sync_state(db, "sandbox")
     assert cursor and last_synced_at
     stored = db.execute("SELECT count(*) FROM transactions WHERE alias = 'sandbox'").fetchone()[0]
     assert stored > 0
-
-
-def test_failed_sync_still_stores_location(plaid_server, db):
-    post_location(plaid_server)
-    assert db.execute("SELECT count(*) FROM location_history").fetchone()[0] == 1
     cursor, last_attempt_at, last_synced_at = sync_state(db, "broken")
     assert last_attempt_at is not None
     assert cursor is None and last_synced_at is None
     assert db.execute("SELECT count(*) FROM transactions WHERE alias = 'broken'").fetchone()[0] == 0
 
 
-def test_second_post_within_the_hour_does_not_resync(plaid_server, db):
-    post_location(plaid_server)
+def test_second_sync_within_ten_minutes_does_not_resync(plaid_server, db):
+    post_sync(plaid_server)
     first = sync_state(db, "sandbox")
-    post_location(plaid_server)
+    # Both banks are skipped, so nothing fails.
+    assert post_sync(plaid_server).status_code == 200
     assert sync_state(db, "sandbox") == first
 
 
+def test_wrong_secret_does_not_sync(plaid_server, db):
+    assert post_sync(plaid_server, secret="wrong").status_code == 401
+    assert db.execute("SELECT count(*) FROM plaid_sync").fetchone()[0] == 0
+
+
+def test_location_post_does_not_sync(plaid_server, db):
+    response = httpx.post(
+        f"{plaid_server}/owntracks/update", json=LOCATION, auth=("alice-iphone", "pw1")
+    )
+    assert response.status_code == 200
+    assert db.execute("SELECT count(*) FROM location_history").fetchone()[0] == 1
+    assert db.execute("SELECT count(*) FROM plaid_sync").fetchone()[0] == 0
+
+
 def test_stored_transactions_match_plaid(plaid_server, db, plaid, access_token):
-    post_location(plaid_server)
+    post_sync(plaid_server)
     expected = {
         t.transaction_id: Decimal(str(t.amount))
         for t in plaid_sync.fetch_changes(plaid, access_token, None).upserts
