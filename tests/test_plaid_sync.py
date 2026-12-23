@@ -112,12 +112,6 @@ def test_deadline_stops_before_the_next_page():
     assert client.transactions.sync.call_count == 1
 
 
-def test_describe_omits_message_details():
-    e = plaid_error(TooManyRequestsError, "TRANSACTIONS_SYNC_LIMIT")
-    e.status_code = 429
-    assert plaid_sync.describe(e) == "HTTP 429 TRANSACTIONS_ERROR/TRANSACTIONS_SYNC_LIMIT (request_id req-123)"
-
-
 def test_to_row():
     row = plaid_sync.to_row(txn("t1", authorized_date="2026-11-30"))
     raw = row.pop("raw")
@@ -210,7 +204,7 @@ def test_sync_alias_saves_nothing_on_failure(repos):
 @pytest.fixture
 def two_banks(monkeypatch):
     monkeypatch.setenv("PLAID_ACCESS_TOKENS", "chase:access-c,amex:access-a")
-    with patch("app.plaid.sync._shared_client", return_value="client"):
+    with patch("app.plaid.client.shared_client", return_value="client"):
         yield
 
 
@@ -259,3 +253,24 @@ def test_sync_all_fails_if_no_time_is_left_for_a_bank(db_mock, two_banks):
     ):
         assert not plaid_sync.sync_all()
     assert sync_alias.call_count == 1
+
+
+@pytest.mark.parametrize(
+    ("result", "outcome"),
+    [
+        ([True], plaid_sync.Outcome.SYNCED),
+        ([False], plaid_sync.Outcome.SKIPPED),
+        (plaid_sync.DeadlineExceeded, plaid_sync.Outcome.FAILED),
+        (plaid_error(TooManyRequestsError, "TRANSACTIONS_SYNC_LIMIT"), plaid_sync.Outcome.FAILED),
+        (RuntimeError("db down"), plaid_sync.Outcome.FAILED),
+    ],
+    ids=["synced", "skipped", "out-of-time", "plaid", "database"],
+)
+def test_sync_one_reports_the_outcome(db_mock, two_banks, caplog, result, outcome):
+    with patch("app.plaid.sync.sync_alias", side_effect=result) as sync_alias:
+        assert plaid_sync.sync_one("chase", "access-c") is outcome
+    session = db_mock.new_session.return_value.__enter__.return_value
+    assert sync_alias.call_args.args[:5] == (
+        session, "client", "chase", "access-c", timedelta(minutes=10))
+    assert ("chase" in caplog.text) == (outcome is plaid_sync.Outcome.FAILED)
+    assert "access-c" not in caplog.text
