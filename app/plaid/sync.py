@@ -6,7 +6,6 @@ backfill, which may be too slow to run inside a request):
     uv run --env-file .env python -m app.plaid.sync
 """
 
-import functools
 import logging
 import os
 import sys
@@ -21,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from app import db
 from app.plaid import client as plaid_client
+from app.plaid.errors import describe, error_code
 from app.repositories.plaid_sync import PlaidSyncRepository
 from app.repositories.transactions import TransactionRepository
 
@@ -43,16 +43,6 @@ class Changes:
     next_cursor: str
 
 
-def describe(error: ApiError) -> str:
-    """A loggable summary of a Plaid error, without request or token details."""
-    body = error.body
-    get = body.get if isinstance(body, dict) else lambda k: getattr(body, k, None)
-    return (
-        f"HTTP {error.status_code} {get('error_type')}/{get('error_code')}"
-        f" (request_id {get('request_id')})"
-    )
-
-
 def fetch_changes(
     client: Plaid, access_token: str, cursor: str | None, deadline: float | None = None
 ) -> Changes:
@@ -65,7 +55,7 @@ def fetch_changes(
         try:
             return _fetch_pages(client, access_token, cursor, deadline)
         except ApiError as e:
-            if _error_code(e) != MUTATION_DURING_PAGINATION or attempt == MAX_RESTARTS:
+            if error_code(e) != MUTATION_DURING_PAGINATION or attempt == MAX_RESTARTS:
                 raise
             log.info("Plaid data changed during pagination; restarting")
     raise AssertionError("unreachable")
@@ -88,13 +78,6 @@ def _fetch_pages(
         cursor = page.next_cursor
         if not page.has_more:
             return Changes(upserts, removed_ids, cursor)
-
-
-def _error_code(error: ApiError) -> str | None:
-    body = error.body
-    if isinstance(body, dict):
-        return body.get("error_code")
-    return getattr(body, "error_code", None)
 
 
 def to_row(t: Transaction) -> dict:
@@ -159,13 +142,6 @@ MIN_INTERVAL = timedelta(minutes=10)
 BUDGET_SECONDS = 240.0
 
 
-@functools.cache
-def _shared_client() -> Plaid:
-    # Reused across requests (and warm serverless invocations) to keep
-    # Plaid's connection pool and TLS setup.
-    return plaid_client.make_client()
-
-
 def sync_all() -> bool:
     """Sync every bank not attempted in the last MIN_INTERVAL.
 
@@ -176,7 +152,7 @@ def sync_all() -> bool:
     tokens = plaid_client.load_access_tokens(os.environ.get("PLAID_ACCESS_TOKENS", ""))
     if not tokens:
         return True
-    client = _shared_client()
+    client = plaid_client.shared_client()
     deadline = time.monotonic() + BUDGET_SECONDS
     ok = True
     with db.new_session() as session:

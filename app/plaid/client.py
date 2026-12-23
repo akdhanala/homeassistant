@@ -1,3 +1,4 @@
+import functools
 import os
 
 from plaid import Plaid, PlaidEnvironment
@@ -45,3 +46,10 @@ def make_client(timeout: float = 30.0) -> Plaid:
         timeout=timeout,
         max_retries=0,
     )
+
+
+@functools.cache
+def shared_client() -> Plaid:
+    """The app's client, reused across requests (and warm serverless
+    invocations) to keep Plaid's connection pool and TLS setup."""
+    return make_client()

@@ -112,12 +112,6 @@ def test_deadline_stops_before_the_next_page():
     assert client.transactions.sync.call_count == 1
 
 
-def test_describe_omits_message_details():
-    e = plaid_error(TooManyRequestsError, "TRANSACTIONS_SYNC_LIMIT")
-    e.status_code = 429
-    assert plaid_sync.describe(e) == "HTTP 429 TRANSACTIONS_ERROR/TRANSACTIONS_SYNC_LIMIT (request_id req-123)"
-
-
 def test_to_row():
     row = plaid_sync.to_row(txn("t1", authorized_date="2026-11-30"))
     raw = row.pop("raw")
@@ -210,7 +204,7 @@ def test_sync_alias_saves_nothing_on_failure(repos):
 @pytest.fixture
 def two_banks(monkeypatch):
     monkeypatch.setenv("PLAID_ACCESS_TOKENS", "chase:access-c,amex:access-a")
-    with patch("app.plaid.sync._shared_client", return_value="client"):
+    with patch("app.plaid.client.shared_client", return_value="client"):
         yield
 
 

@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.plaid import sync as plaid_sync
+from app.plaid import client as plaid_client
 
 
 SECRET = "a-long-random-cron-secret"
@@ -20,7 +20,7 @@ def environment(monkeypatch):
     # Keep a developer's real Plaid config, and any cached client, out.
     for name in ("PLAID_ACCESS_TOKENS", "PLAID_ENV", "PLAID_CLIENT_ID", "PLAID_SECRET"):
         monkeypatch.delenv(name, raising=False)
-    plaid_sync._shared_client.cache_clear()
+    plaid_client.shared_client.cache_clear()
 
 
 @pytest.fixture
