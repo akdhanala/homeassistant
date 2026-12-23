@@ -1,28 +1,33 @@
 from typing import Annotated
 
-import psycopg
 from fastapi import Depends
+from sqlalchemy import func
+from sqlalchemy.orm import Session
 
-from app.db import ConnDep
+from app.db import SessionDep
+from app.models import LocationHistory
 
 
 class LocationRepository:
     """The `location_history` table."""
 
-    def __init__(self, conn: psycopg.Connection):
-        self.conn = conn
+    def __init__(self, session: Session):
+        self.session = session
 
     def add(self, username: str, latitude: float, longitude: float, tst: int) -> None:
         """Store one fix from `username`; `tst` is the GPS fix time in epoch seconds."""
-        self.conn.execute(
-            "INSERT INTO location_history (username, latitude, longitude, recorded_at)"
-            " VALUES (%s, %s, %s, to_timestamp(%s))",
-            (username, latitude, longitude, tst),
+        self.session.add(
+            LocationHistory(
+                username=username,
+                latitude=latitude,
+                longitude=longitude,
+                recorded_at=func.to_timestamp(tst),
+            )
         )
 
 
-def get_location_repository(conn: ConnDep) -> LocationRepository:
-    return LocationRepository(conn)
+def get_location_repository(session: SessionDep) -> LocationRepository:
+    return LocationRepository(session)
 
 
 LocationRepositoryDep = Annotated[LocationRepository, Depends(get_location_repository)]

@@ -160,27 +160,29 @@ def repos():
         yield sync_state.return_value, transactions.return_value
 
 
-def test_sync_alias_saves_changes_and_cursor_in_one_transaction(repos):
+def test_sync_alias_commits_the_claim_then_saves_everything_together(repos):
     sync_state, transactions = repos
-    sync_state.claim.return_value = (True, "c0")
     client = client_returning(page("c1", False, added=[txn("t1")], removed=["t0"]))
-    conn = MagicMock()
+    session = MagicMock()
     in_transaction = []
-    conn.transaction.return_value.__enter__.side_effect = lambda: in_transaction.append(True)
-    conn.transaction.return_value.__exit__.side_effect = lambda *a: in_transaction.clear()
+    session.begin.return_value.__enter__.side_effect = lambda: in_transaction.append(True)
+    session.begin.return_value.__exit__.side_effect = lambda *a: in_transaction.clear()
     saved = []
+    sync_state.claim.side_effect = lambda *a: saved.append(("claim", *a, bool(in_transaction))) or (True, "c0")
     transactions.upsert_many.side_effect = lambda alias, rows: saved.append(
         ("upsert", alias, [r["transaction_id"] for r in rows], bool(in_transaction)))
     transactions.delete_many.side_effect = lambda ids: saved.append(("delete", ids, bool(in_transaction)))
     sync_state.save_cursor.side_effect = lambda alias, cursor: saved.append(
         ("cursor", alias, cursor, bool(in_transaction)))
-    assert plaid_sync.sync_alias(conn, client, "chase", "access-x", timedelta(hours=1))
-    sync_state.claim.assert_called_once_with("chase", timedelta(hours=1))
+    assert plaid_sync.sync_alias(session, client, "chase", "access-x", timedelta(hours=1))
     assert saved == [
+        ("claim", "chase", timedelta(hours=1), True),
         ("upsert", "chase", ["t1"], True),
         ("delete", ["t0"], True),
         ("cursor", "chase", "c1", True),
     ]
+    # Two transactions: the claim's ended before the save's began.
+    assert session.begin.call_count == 2
     assert cursors_sent(client) == ["c0"]
 
 
@@ -215,18 +217,18 @@ def two_banks(monkeypatch):
 def test_maybe_sync_does_nothing_without_tokens(db_mock, monkeypatch):
     monkeypatch.delenv("PLAID_ACCESS_TOKENS", raising=False)
     plaid_sync.maybe_sync()
-    db_mock.connect.assert_not_called()
+    db_mock.new_session.assert_not_called()
 
 
 def test_maybe_sync_syncs_each_bank_hourly_with_one_deadline(db_mock, two_banks):
     with patch("app.plaid.sync.sync_alias") as sync_alias:
         plaid_sync.maybe_sync()
-    conn = db_mock.connect.return_value.__enter__.return_value
-    db_mock.connect.assert_called_once_with(autocommit=True)
+    session = db_mock.new_session.return_value.__enter__.return_value
+    db_mock.new_session.assert_called_once_with()
     calls = [c.args for c in sync_alias.call_args_list]
     assert [c[:5] for c in calls] == [
-        (conn, "client", "chase", "access-c", timedelta(hours=1)),
-        (conn, "client", "amex", "access-a", timedelta(hours=1)),
+        (session, "client", "chase", "access-c", timedelta(hours=1)),
+        (session, "client", "amex", "access-a", timedelta(hours=1)),
     ]
     assert calls[0][5] == calls[1][5]
 
@@ -249,6 +251,6 @@ def test_maybe_sync_stops_at_the_deadline(db_mock, two_banks):
 @pytest.mark.parametrize("tokens", ["chase", "chase:access-c"])
 def test_maybe_sync_never_raises(db_mock, monkeypatch, tokens, caplog):
     monkeypatch.setenv("PLAID_ACCESS_TOKENS", tokens)  # malformed, then valid
-    db_mock.connect.side_effect = RuntimeError("db down")
+    db_mock.new_session.side_effect = RuntimeError("db down")
     plaid_sync.maybe_sync()
     assert "Plaid sync skipped" in caplog.text

@@ -15,9 +15,9 @@ from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
 
-import psycopg
 from plaid import Plaid, Transaction
 from plaid.core.api_error import ApiError
+from sqlalchemy.orm import Session
 
 from app import db
 from app.plaid import client as plaid_client
@@ -117,7 +117,7 @@ def to_row(t: Transaction) -> dict:
 
 
 def sync_alias(
-    conn: psycopg.Connection,
+    session: Session,
     client: Plaid,
     alias: str,
     access_token: str,
@@ -126,20 +126,20 @@ def sync_alias(
 ) -> bool:
     """Sync one bank unless it was attempted within `min_interval`.
 
-    Returns whether it synced. `conn` must be autocommit (see
-    PlaidSyncRepository.claim).
+    Returns whether it synced. `session` must not be in a transaction.
     On any failure nothing is saved but the attempt, so the next try starts
     from the same cursor.
     """
-    sync_state = PlaidSyncRepository(conn)
-    claimed, cursor = sync_state.claim(alias, min_interval)
+    sync_state = PlaidSyncRepository(session)
+    with session.begin():
+        claimed, cursor = sync_state.claim(alias, min_interval)
     if not claimed:
         return False
     changes = fetch_changes(client, access_token, cursor, deadline)
     # Save the changes and the new cursor together, so the cursor never
     # moves past changes that weren't saved.
-    transactions = TransactionRepository(conn)
-    with conn.transaction():
+    transactions = TransactionRepository(session)
+    with session.begin():
         transactions.upsert_many(alias, [to_row(t) for t in changes.upserts])
         transactions.delete_many(changes.removed_ids)
         sync_state.save_cursor(alias, changes.next_cursor)
@@ -177,12 +177,12 @@ def maybe_sync() -> None:
         if not tokens:
             return
         deadline = time.monotonic() + REQUEST_BUDGET_SECONDS
-        with db.connect(autocommit=True) as conn:
+        with db.new_session() as session:
             for alias, token in tokens.items():
                 if time.monotonic() >= deadline:
                     break
                 try:
-                    sync_alias(conn, _shared_client(), alias, token, SYNC_INTERVAL, deadline)
+                    sync_alias(session, _shared_client(), alias, token, SYNC_INTERVAL, deadline)
                 except ApiError as e:
                     log.warning("Plaid sync of %s failed: %s", alias, describe(e))
                 except DeadlineExceeded:
@@ -204,10 +204,10 @@ def main() -> int:
     # No deadline here, so allow slow pages.
     client = plaid_client.make_client(timeout=60.0)
     failed = False
-    with db.connect(autocommit=True) as conn:
+    with db.new_session() as session:
         for alias, token in tokens.items():
             try:
-                sync_alias(conn, client, alias, token, min_interval=timedelta(0))
+                sync_alias(session, client, alias, token, min_interval=timedelta(0))
             except ApiError as e:
                 log.error("Syncing %s failed: %s", alias, describe(e))
                 failed = True

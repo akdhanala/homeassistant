@@ -1,37 +1,39 @@
-import psycopg
-from psycopg.types.json import Jsonb
+from sqlalchemy import delete, func
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from app.models import BankTransaction
 
 
 class TransactionRepository:
     """The `transactions` table: bank transactions from Plaid."""
 
-    def __init__(self, conn: psycopg.Connection):
-        self.conn = conn
+    def __init__(self, session: Session):
+        self.session = session
 
     def upsert_many(self, alias: str, rows: list[dict]) -> None:
         """Insert or update rows shaped like `app.plaid.sync.to_row`."""
         if not rows:
             return
-        with self.conn.cursor() as cur:
-            cur.executemany(
-                "INSERT INTO transactions (transaction_id, alias, account_id, date,"
-                " authorized_date, amount, currency, name, merchant_name, category,"
-                " category_detail, pending, raw)"
-                " VALUES (%(transaction_id)s, %(alias)s, %(account_id)s, %(date)s,"
-                " %(authorized_date)s, %(amount)s, %(currency)s, %(name)s,"
-                " %(merchant_name)s, %(category)s, %(category_detail)s, %(pending)s, %(raw)s)"
-                " ON CONFLICT (transaction_id) DO UPDATE SET"
-                " alias = EXCLUDED.alias, account_id = EXCLUDED.account_id,"
-                " date = EXCLUDED.date, authorized_date = EXCLUDED.authorized_date,"
-                " amount = EXCLUDED.amount, currency = EXCLUDED.currency,"
-                " name = EXCLUDED.name, merchant_name = EXCLUDED.merchant_name,"
-                " category = EXCLUDED.category, category_detail = EXCLUDED.category_detail,"
-                " pending = EXCLUDED.pending, raw = EXCLUDED.raw, updated_at = now()",
-                [{**row, "alias": alias, "raw": Jsonb(row["raw"])} for row in rows],
-            )
+        stmt = insert(BankTransaction)
+        updates = {
+            c.name: stmt.excluded[c.name]
+            for c in BankTransaction.__table__.columns
+            if c.name not in ("transaction_id", "updated_at")
+        }
+        # Pass the rows separately, not in values(), to run the statement once
+        # per row: a single multi-row upsert fails if a transaction is in it
+        # twice, as when Plaid adds and then modifies one in the same sync.
+        self.session.execute(
+            stmt.on_conflict_do_update(
+                index_elements=[BankTransaction.transaction_id],
+                set_={**updates, "updated_at": func.now()},
+            ),
+            [{**row, "alias": alias} for row in rows],
+        )
 
     def delete_many(self, transaction_ids: list[str]) -> None:
         if transaction_ids:
-            self.conn.execute(
-                "DELETE FROM transactions WHERE transaction_id = ANY(%s)", (transaction_ids,)
+            self.session.execute(
+                delete(BankTransaction).where(BankTransaction.transaction_id.in_(transaction_ids))
             )

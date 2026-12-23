@@ -5,9 +5,11 @@ requires-python = ">=3.14"
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
+    "alembic>=1.20.1",
     "fastapi>=0.165.0",
     "plaid-python>=49,<50",
     "psycopg[binary]>=3.3.10",
+    "sqlalchemy>=2.1.10",
     "uvicorn>=0.54.0",
 ]
 
@@ -25,6 +27,11 @@ testpaths = ["tests"]
 # End-to-end tests start Postgres in Docker; run them with `uv run pytest -m e2e`.
 addopts = "-m 'not e2e'"
 markers = ["e2e: runs the app as a real server against Postgres in Docker"]
+
+# For the `alembic` command; the app sets its own in app/db.py.
+[tool.alembic]
+script_location = "%(here)s/app/migrations"
+prepend_sys_path = ["."]
 
 [tool.fastapi]
 entrypoint = "app.main:app"
