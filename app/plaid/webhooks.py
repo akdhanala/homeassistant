@@ -48,7 +48,7 @@ def verify(client: Plaid, signature: str, body: bytes) -> None:
     try:
         header = jwt.get_unverified_header(signature)
         if header.get("alg") != ALGORITHM or not header.get("kid"):
-            raise InvalidSignature("not signed with ES256 and a key ID")
+            raise InvalidSignature(f"not signed with {ALGORITHM} and a key ID")
         claims = jwt.decode(
             signature,
             _get_key(client, header["kid"]),
