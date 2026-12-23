@@ -1,4 +1,4 @@
-"""POST /plaid/sync, against Plaid's sandbox.
+"""POST /plaid/sync and /plaid/webhook, against Plaid's sandbox.
 
 Credentials come only from .env.test (see the README), never from
 .env or the shell, and must be sandbox keys.
@@ -9,7 +9,9 @@ from decimal import Decimal
 from pathlib import Path
 
 import httpx
+import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import ec
 from dotenv import dotenv_values
 from plaid import Plaid, PlaidEnvironment
 
@@ -155,3 +157,18 @@ def test_stored_transactions_match_plaid(plaid_server, db, plaid, access_token):
         db.execute("SELECT transaction_id, amount FROM transactions WHERE alias = 'sandbox'")
     )
     assert stored == expected
+
+
+def test_webhook_not_signed_by_plaid_does_not_sync(plaid_server, db):
+    # Plaid is really asked for this key, and doesn't know it.
+    forged = jwt.encode(
+        {"iat": int(time.time()), "request_body_sha256": ""},
+        ec.generate_private_key(ec.SECP256R1()), algorithm="ES256", headers={"kid": "forged"},
+    )
+    payload = {"webhook_type": "TRANSACTIONS", "webhook_code": "SYNC_UPDATES_AVAILABLE"}
+    for headers in ({}, {"Plaid-Verification": forged}):
+        response = httpx.post(
+            f"{plaid_server}/plaid/webhook/sandbox", json=payload, headers=headers, timeout=60.0
+        )
+        assert response.status_code == 401
+    assert db.execute("SELECT count(*) FROM plaid_sync").fetchone()[0] == 0
