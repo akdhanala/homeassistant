@@ -1,11 +1,17 @@
-"""The views Claude can query."""
+"""The views Claude can query, and the README's login that can read only them."""
 
+import re
+from pathlib import Path
+
+import psycopg
 import pytest
+from psycopg.errors import InsufficientPrivilege
 from psycopg.types.json import Jsonb
 
 
 pytestmark = pytest.mark.e2e
 
+README = Path(__file__).resolve().parents[2] / "README.md"
 COLUMNS = {
     "locations": {
         "id", "username", "recorded_at", "created_at", "accuracy", "velocity", "battery",
@@ -18,6 +24,21 @@ COLUMNS = {
     },
     "plaid_sync": {"alias", "last_attempt_at", "last_synced_at"},
 }
+
+
+@pytest.fixture
+def reader(db, database_url):
+    """A connection as claude_reader, created with the SQL in the README."""
+    setup = re.search(r"```sql\n(\s*CREATE ROLE claude_reader.*?)```", README.read_text(), re.DOTALL)
+    db.execute(setup[1])
+    try:
+        with psycopg.connect(
+            database_url, user="claude_reader", password="<password>", autocommit=True
+        ) as conn:
+            yield conn
+    finally:
+        db.execute("DROP OWNED BY claude_reader")
+        db.execute("DROP ROLE claude_reader")
 
 
 def test_views_have_only_the_expected_columns(db):
@@ -72,3 +93,31 @@ def test_transactions_name_the_raw_fields_that_have_a_value(db):
             ["authorized_datetime", "location.city", "payment_channel", "pending"],
         )
     ]
+
+
+def test_login_reads_only_the_views(db, reader):
+    for view in COLUMNS:
+        reader.execute(f"SELECT * FROM claude.{view}")
+    for table in ("location_history", "transactions", "plaid_sync", "alembic_version"):
+        with pytest.raises(InsufficientPrivilege):
+            reader.execute(f"SELECT * FROM public.{table}")
+
+
+def test_login_cannot_write_even_with_read_only_mode_off(db, reader):
+    reader.execute("SET default_transaction_read_only = off")
+    for statement in (
+        "DELETE FROM claude.plaid_sync",
+        "UPDATE claude.plaid_sync SET alias = 'x'",
+        "CREATE TABLE claude.t (i int)",
+        "CREATE TABLE public.t (i int)",
+    ):
+        with pytest.raises(InsufficientPrivilege):
+            reader.execute(statement)
+
+
+def test_login_can_read_a_view_added_later(db, reader):
+    db.execute("CREATE VIEW claude.later AS SELECT 1 AS one")
+    try:
+        assert reader.execute("SELECT one FROM claude.later").fetchone() == (1,)
+    finally:
+        db.execute("DROP VIEW claude.later")

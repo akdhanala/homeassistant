@@ -84,6 +84,36 @@ Read the generated file before committing it: Alembic sees a renamed column as o
 
 The app runs new migrations when it starts, so deploying is enough. A migration that fails is rolled back and stops the app from starting.
 
+## Let Claude query the data
+
+Claude Code can query three views in the `claude` schema, through the [DBHub](https://github.com/bytebase/dbhub) MCP server set up in `.mcp.json`. The views leave out coordinates, Wi-Fi and region names, amounts, merchants and IDs. They do show when phones moved and when purchases happened, and query results are sent to Anthropic and kept in Claude Code's local transcripts.
+
+You need Node, for `npx`. Set it up once the app has started with the views in place:
+
+1. Create a login that can read only those views. Run this as the user the app connects as, so that views added later are covered too. Use SQL, not your database host's dashboard, which may give the login more access.
+
+   ```sql
+   CREATE ROLE claude_reader LOGIN PASSWORD '<password>';
+   ALTER ROLE claude_reader SET default_transaction_read_only = on;
+   ALTER ROLE claude_reader SET statement_timeout = '10s';
+   GRANT USAGE ON SCHEMA claude TO claude_reader;
+   GRANT SELECT ON ALL TABLES IN SCHEMA claude TO claude_reader;
+   ALTER DEFAULT PRIVILEGES IN SCHEMA claude GRANT SELECT ON TABLES TO claude_reader;
+   ```
+
+2. Put that login's URL, and nothing else, in `.env.claude`:
+
+   ```sh
+   CLAUDE_DATABASE_URL=postgresql://claude_reader:<password>@<host>/<database>
+   ```
+
+3. Start Claude Code from the root of the repo and approve the `homeassistant-db` server.
+4. Ask Claude to run `SELECT * FROM public.transactions LIMIT 1`. It should fail with "permission denied"; if it doesn't, `.env.claude` has the wrong login.
+
+This limits only queries made through that login. If `.env` on the same computer has the app's own database URL, a script Claude runs could still load it.
+
+A migration that drops a column used by a view, or changes its type, has to drop and recreate the view. Alembic doesn't notice changes to views, so write those by hand.
+
 ## Test
 
 ```sh
