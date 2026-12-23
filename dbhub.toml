@@ -1,0 +1,18 @@
+# The MCP server that lets Claude query the database.
+# .env.claude sets CLAUDE_DATABASE_URL, the claude_reader login's URL.
+# Read-only mode is a second layer: what the claude_reader login may read is
+# the real limit.
+
+[[sources]]
+id = "homeassistant"
+dsn = "${CLAUDE_DATABASE_URL}"
+
+[[tools]]
+name = "execute_sql"
+source = "homeassistant"
+readonly = true
+max_rows = 200
+
+[[tools]]
+name = "search_objects"
+source = "homeassistant"

@@ -4,8 +4,12 @@
     "symlinkDirectories": [".claude/skills/fastapi"]
   },
   "permissions": {
-    "allow": [],
+    "allow": [
+      "mcp__homeassistant-db__execute_sql",
+      "mcp__homeassistant-db__search_objects"
+    ],
     "deny": [
+      "Bash(uv run --env-file .env *)",
       "Read(./.env)",
       "Read(./.env.*)",
       "Edit(./.env)",

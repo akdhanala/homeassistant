@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "homeassistant-db": {
+      "command": "uv",
+      "args": [
+        "run", "--no-project", "--env-file", ".env.claude",
+        "npx", "-y", "@bytebase/dbhub@2.4.0", "--transport", "stdio", "--config", "dbhub.toml"
+      ]
+    }
+  }
+}
