@@ -1,7 +1,7 @@
 import hashlib
 import json
 import time
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call, patch
 
 import jwt
 import pytest
@@ -99,3 +99,44 @@ def test_failing_to_fetch_the_key_is_not_a_bad_signature(client):
     # The failure isn't cached.
     client.webhook.get_verification_key.side_effect = None
     webhooks.verify(client, sign(), BODY)
+
+
+@pytest.fixture
+def plaid(monkeypatch):
+    """The Plaid client that main() makes, with two linked banks."""
+    monkeypatch.setenv("PLAID_ACCESS_TOKENS", "chase:access-c,my bank:access-b")
+    with patch("app.plaid.client.make_client") as make_client:
+        yield make_client.return_value
+
+
+@pytest.mark.parametrize("url", ["https://example.com", "https://example.com/"])
+def test_each_bank_gets_its_own_url(plaid, url):
+    assert webhooks.main([url]) == 0
+    assert plaid.item.update_webhook.call_args_list == [
+        call(access_token="access-c", webhook="https://example.com/plaid/webhook/chase"),
+        call(access_token="access-b", webhook="https://example.com/plaid/webhook/my%20bank"),
+    ]
+
+
+def test_registration_carries_on_after_a_bank_fails(plaid, caplog):
+    plaid.item.update_webhook.side_effect = [plaid_error("INVALID_ACCESS_TOKEN"), None]
+    assert webhooks.main(["https://example.com"]) == 1
+    assert plaid.item.update_webhook.call_count == 2
+    assert "chase failed" in caplog.text
+    assert "access-" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "args",
+    [[], ["example.com"], ["http://example.com"], ["https://"], ["https://example.com/app"],
+     ["https://example.com?a=b"], ["https://example.com", "extra"]],
+)
+def test_registration_needs_a_base_url(plaid, args):
+    assert webhooks.main(args) == 2
+    plaid.item.update_webhook.assert_not_called()
+
+
+def test_registration_needs_a_bank(plaid, monkeypatch):
+    monkeypatch.delenv("PLAID_ACCESS_TOKENS")
+    assert webhooks.main(["https://example.com"]) == 1
+    plaid.item.update_webhook.assert_not_called()

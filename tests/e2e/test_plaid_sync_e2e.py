@@ -16,6 +16,7 @@ from dotenv import dotenv_values
 from plaid import Plaid, PlaidEnvironment
 
 from app.plaid import sync as plaid_sync
+from app.plaid import webhooks
 
 
 pytestmark = pytest.mark.e2e
@@ -172,3 +173,10 @@ def test_webhook_not_signed_by_plaid_does_not_sync(plaid_server, db):
         )
         assert response.status_code == 401
     assert db.execute("SELECT count(*) FROM plaid_sync").fetchone()[0] == 0
+
+
+def test_registering_sets_the_webhook_url(plaid, access_token):
+    # A reserved domain, so Plaid's test webhook goes nowhere.
+    assert webhooks.register(plaid, {"sandbox": access_token}, "https://homeassistant.invalid")
+    url = plaid.item.get(access_token=access_token).item.webhook
+    assert url == "https://homeassistant.invalid/plaid/webhook/sandbox"

@@ -64,9 +64,19 @@ Transactions from linked banks are pulled with Plaid's [`/transactions/sync`](ht
    python -c "import secrets; print(secrets.token_urlsafe(24))"
    ```
 
-After that, a [Vercel Schedule](https://vercel.com/docs/schedules) in `vercel.json` calls `POST /plaid/sync` every 6 hours (UTC), starting up to 15 minutes late on Hobby. Plaid [typically checks each bank one to four times a day](https://plaid.com/docs/transactions/), so syncing more often gains little.
+6. Once it's deployed, tell Plaid where to send each bank's [webhooks](https://plaid.com/docs/api/webhooks/), using the app's production domain:
 
-If a bank fails, the others still sync. If the sync runs out of time (240 seconds in total), the banks it hadn't finished wait for the next run. Either way the run shows as failed in Vercel, and the next one picks up where each bank last succeeded. To retry sooner, run the schedule by hand from the Vercel dashboard or with `vercel schedules invoke plaid-sync`. Wait 10 minutes first: a bank tried more recently than that is skipped, and the run still succeeds.
+   ```sh
+   uv run --env-file .env python -m app.plaid.webhooks https://<host>
+   ```
+
+   Plaid then sends each URL a test webhook, so look for a 200 from `/plaid/webhook/<alias>` in Vercel's logs. Backfill and run this again after adding a bank, and run it again after renaming one or changing the domain.
+
+After that, Plaid calls `POST /plaid/webhook/<alias>` when a bank's transactions change, and the app syncs that bank. Plaid [typically checks each bank one to four times a day](https://plaid.com/docs/transactions/). The app rejects webhooks that Plaid didn't sign, or signed more than 5 minutes ago. If a sync fails, or the bank was already tried in the last 10 minutes, Plaid sends the webhook again later, for up to 24 hours.
+
+In case webhooks are missed, a [Vercel Schedule](https://vercel.com/docs/schedules) in `vercel.json` also calls `POST /plaid/sync` to sync every bank daily at 06:00 UTC, starting up to 15 minutes late on Hobby.
+
+If a bank fails in the daily sync, the others still sync. If the sync runs out of time (240 seconds in total), the banks it hadn't finished wait for their next webhook or the next run. Either way the run shows as failed in Vercel, and the next one picks up where each bank last succeeded. To retry sooner, run the schedule by hand from the Vercel dashboard or with `vercel schedules invoke plaid-sync`. Wait 10 minutes first: a bank tried more recently than that is skipped, and the run still succeeds.
 
 Amounts use Plaid's sign, so positive means money out of the account.
 
