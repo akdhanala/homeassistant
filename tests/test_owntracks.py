@@ -131,33 +131,14 @@ def test_username_comes_from_credentials_not_payload(insert):
     insert.assert_called_once_with("bob-pixel", 48.856826, 2.292713, 1766246400, ANY)
 
 
-@pytest.fixture
-def maybe_sync():
-    with patch("app.plaid.sync.maybe_sync") as mock:
-        yield mock
-
-
-def test_location_is_committed_before_plaid_sync(insert, session, maybe_sync):
-    order = []
-    insert.side_effect = lambda *a: order.append("insert")
-    session.begin.return_value.__exit__.side_effect = lambda *a: order.append("commit")
-    maybe_sync.side_effect = lambda: order.append("sync")
-    response = client.post("/owntracks/update", json=LOCATION)
-    assert response.status_code == 200
-    assert order == ["insert", "commit", "sync"]
-
-
-def test_ignored_messages_do_not_trigger_plaid_sync(insert, maybe_sync):
-    client.post("/owntracks/update", json={"_type": "transition", "event": "enter"})
-    anonymous.post("/owntracks/update", json=LOCATION)
-    maybe_sync.assert_not_called()
-
-
-def test_plaid_sync_failure_does_not_fail_the_update(insert, monkeypatch):
-    # The real maybe_sync, with every database call failing.
+def test_location_post_never_syncs_plaid(insert, monkeypatch):
     monkeypatch.setenv("PLAID_ACCESS_TOKENS", "chase:access-x")
-    with patch("app.plaid.sync.db.new_session", side_effect=RuntimeError("db down")):
+    with (
+        patch("app.plaid.sync.sync_all") as sync_all,
+        patch("app.plaid.sync.sync_alias") as sync_alias,
+    ):
         response = client.post("/owntracks/update", json=LOCATION)
     assert response.status_code == 200
-    assert response.json() == []
     insert.assert_called_once()
+    sync_all.assert_not_called()
+    sync_alias.assert_not_called()

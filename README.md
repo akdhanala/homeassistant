@@ -58,7 +58,17 @@ Transactions from linked banks are pulled with Plaid's [`/transactions/sync`](ht
    uv run --env-file .env python -m app.plaid.sync
    ```
 
-After that, each location post from a phone also syncs any bank that hasn't been tried in the last hour. Plaid only checks banks 1–4 times a day, so hourly is plenty. A sync stops after 8 seconds in total and never fails the location update: errors are logged and the next post retries. Amounts use Plaid's sign, so positive means money out of the account.
+5. Set `CRON_SECRET` in the Vercel project settings to a random string of at least 16 characters, then deploy. Vercel sends it with each scheduled sync, and without it every sync gets a 401. Changing it later also needs a redeploy.
+
+   ```sh
+   python -c "import secrets; print(secrets.token_urlsafe(24))"
+   ```
+
+After that, a [Vercel Schedule](https://vercel.com/docs/schedules) in `vercel.json` calls `POST /plaid/sync` every 6 hours (UTC), starting up to 15 minutes late on Hobby. Plaid [typically checks each bank one to four times a day](https://plaid.com/docs/transactions/), so syncing more often gains little.
+
+If a bank fails, the others still sync. If the sync runs out of time (240 seconds in total), the banks it hadn't finished wait for the next run. Either way the run shows as failed in Vercel, and the next one picks up where each bank last succeeded. To retry sooner, run the schedule by hand from the Vercel dashboard or with `vercel schedules invoke plaid-sync`. Wait 10 minutes first: a bank tried more recently than that is skipped, and the run still succeeds.
+
+Amounts use Plaid's sign, so positive means money out of the account.
 
 ## Change the database
 

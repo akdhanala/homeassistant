@@ -13,7 +13,6 @@ from pydantic import (
 
 from app.auth import PhoneDep
 from app.db import SessionDep
-from app.plaid import sync as plaid_sync
 from app.repositories.locations import LocationRepositoryDep
 
 
@@ -90,8 +89,4 @@ def owntracks_update(
     details = location.model_dump(exclude={"lat", "lon", "tst"})
     with session.begin():
         locations.add(username, location.lat, location.lon, location.tst, details)
-    # Phones post regularly, so use them to keep bank transactions fresh
-    # (Vercel has no background workers on Hobby). The location is already
-    # committed and maybe_sync never raises, so this can't fail the update.
-    plaid_sync.maybe_sync()
     return []

@@ -214,43 +214,48 @@ def two_banks(monkeypatch):
         yield
 
 
-def test_maybe_sync_does_nothing_without_tokens(db_mock, monkeypatch):
+def test_sync_all_does_nothing_without_tokens(db_mock, monkeypatch):
     monkeypatch.delenv("PLAID_ACCESS_TOKENS", raising=False)
-    plaid_sync.maybe_sync()
+    assert plaid_sync.sync_all()
     db_mock.new_session.assert_not_called()
 
 
-def test_maybe_sync_syncs_each_bank_hourly_with_one_deadline(db_mock, two_banks):
+def test_sync_all_syncs_each_bank_with_one_deadline(db_mock, two_banks):
     with patch("app.plaid.sync.sync_alias") as sync_alias:
-        plaid_sync.maybe_sync()
+        assert plaid_sync.sync_all()
     session = db_mock.new_session.return_value.__enter__.return_value
     db_mock.new_session.assert_called_once_with()
     calls = [c.args for c in sync_alias.call_args_list]
     assert [c[:5] for c in calls] == [
-        (session, "client", "chase", "access-c", timedelta(hours=1)),
-        (session, "client", "amex", "access-a", timedelta(hours=1)),
+        (session, "client", "chase", "access-c", timedelta(minutes=10)),
+        (session, "client", "amex", "access-a", timedelta(minutes=10)),
     ]
     assert calls[0][5] == calls[1][5]
 
 
-def test_maybe_sync_carries_on_after_a_bank_fails(db_mock, two_banks, caplog):
-    error = plaid_error(TooManyRequestsError, "TRANSACTIONS_SYNC_LIMIT")
+@pytest.mark.parametrize(
+    "error",
+    [plaid_error(TooManyRequestsError, "TRANSACTIONS_SYNC_LIMIT"), RuntimeError("db down")],
+    ids=["plaid", "database"],
+)
+def test_sync_all_carries_on_after_a_bank_fails(db_mock, two_banks, caplog, error):
     with patch("app.plaid.sync.sync_alias", side_effect=[error, True]) as sync_alias:
-        plaid_sync.maybe_sync()
+        assert not plaid_sync.sync_all()
     assert sync_alias.call_count == 2
-    assert "chase failed: HTTP" in caplog.text
+    assert "chase failed" in caplog.text
     assert "access-c" not in caplog.text
 
 
-def test_maybe_sync_stops_at_the_deadline(db_mock, two_banks):
+def test_sync_all_stops_when_a_bank_runs_out_of_time(db_mock, two_banks):
     with patch("app.plaid.sync.sync_alias", side_effect=plaid_sync.DeadlineExceeded) as sync_alias:
-        plaid_sync.maybe_sync()
+        assert not plaid_sync.sync_all()
     assert sync_alias.call_count == 1
 
 
-@pytest.mark.parametrize("tokens", ["chase", "chase:access-c"])
-def test_maybe_sync_never_raises(db_mock, monkeypatch, tokens, caplog):
-    monkeypatch.setenv("PLAID_ACCESS_TOKENS", tokens)  # malformed, then valid
-    db_mock.new_session.side_effect = RuntimeError("db down")
-    plaid_sync.maybe_sync()
-    assert "Plaid sync skipped" in caplog.text
+def test_sync_all_fails_if_no_time_is_left_for_a_bank(db_mock, two_banks):
+    with (
+        patch("app.plaid.sync.sync_alias") as sync_alias,
+        patch("time.monotonic", side_effect=[0.0, 1.0, plaid_sync.BUDGET_SECONDS]),
+    ):
+        assert not plaid_sync.sync_all()
+    assert sync_alias.call_count == 1

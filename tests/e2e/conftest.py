@@ -49,11 +49,11 @@ def _free_port() -> int:
 def run_server(database_url: str, log_path: Path, extra_env: dict[str, str] | None = None):
     """Run `uvicorn app.main:app` and yield its base URL once /health answers.
 
-    The server gets no Plaid settings from the developer's environment, only
-    those in `extra_env`.
+    The server gets no Plaid settings or CRON_SECRET from the developer's
+    environment, only those in `extra_env`.
     """
     port = _free_port()
-    env = {k: v for k, v in os.environ.items() if not k.startswith("PLAID_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PLAID_") and k != "CRON_SECRET"}
     env |= {
         "HOMEASSISTANT_DATABASE_URL": database_url,
         "OWNTRACKS_USERS": ",".join(f"{u}:{p}" for u, p in USERS.items()),

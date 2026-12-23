@@ -150,11 +150,13 @@ def sync_alias(
     return True
 
 
-# Plaid checks each bank only 1-4 times a day, so hourly is plenty, and it
-# keeps us far below the 50/min per-Item limit on /transactions/sync.
-SYNC_INTERVAL = timedelta(hours=1)
-# Total time a request may spend syncing, across all banks.
-REQUEST_BUDGET_SECONDS = 8.0
+# How long after one attempt at a bank other runs skip it. Longer than a run can
+# last (Vercel stops it at 300 seconds), so overlapping or duplicate runs don't
+# sync a bank twice at once, but short enough to retry a failure by hand.
+MIN_INTERVAL = timedelta(minutes=10)
+# Total time a run may spend syncing, across all banks. Leaves room for a last
+# slow page and the save before Vercel's 300-second limit.
+BUDGET_SECONDS = 240.0
 
 
 @functools.cache
@@ -164,34 +166,35 @@ def _shared_client() -> Plaid:
     return plaid_client.make_client()
 
 
-def maybe_sync() -> None:
-    """Sync any bank not attempted in the last SYNC_INTERVAL; never raises.
+def sync_all() -> bool:
+    """Sync every bank not attempted in the last MIN_INTERVAL.
 
-    Called from a request handler, so it fails open: a missing config, a
-    database or Plaid error, or running out of time is logged, and the
-    caller carries on. Banks not reached before the deadline aren't marked
-    as attempted, so a later request picks them up.
+    Returns False if any bank failed or time ran out. One bank failing
+    doesn't stop the others. Broken configuration raises. Does nothing if
+    PLAID_ACCESS_TOKENS is unset.
     """
-    try:
-        tokens = plaid_client.load_access_tokens(os.environ.get("PLAID_ACCESS_TOKENS", ""))
-        if not tokens:
-            return
-        deadline = time.monotonic() + REQUEST_BUDGET_SECONDS
-        with db.new_session() as session:
-            for alias, token in tokens.items():
+    tokens = plaid_client.load_access_tokens(os.environ.get("PLAID_ACCESS_TOKENS", ""))
+    if not tokens:
+        return True
+    client = _shared_client()
+    deadline = time.monotonic() + BUDGET_SECONDS
+    ok = True
+    with db.new_session() as session:
+        for alias, token in tokens.items():
+            try:
                 if time.monotonic() >= deadline:
-                    break
-                try:
-                    sync_alias(session, _shared_client(), alias, token, SYNC_INTERVAL, deadline)
-                except ApiError as e:
-                    log.warning("Plaid sync of %s failed: %s", alias, describe(e))
-                except DeadlineExceeded:
-                    log.warning("Plaid sync of %s ran out of time; will retry later", alias)
-                    break
-                except Exception:
-                    log.exception("Plaid sync of %s failed", alias)
-    except Exception:
-        log.exception("Plaid sync skipped")
+                    raise DeadlineExceeded
+                sync_alias(session, client, alias, token, MIN_INTERVAL, deadline)
+            except DeadlineExceeded:
+                log.error("Plaid sync ran out of time at %s", alias)
+                return False
+            except ApiError as e:
+                log.error("Plaid sync of %s failed: %s", alias, describe(e))
+                ok = False
+            except Exception:
+                log.exception("Plaid sync of %s failed", alias)
+                ok = False
+    return ok
 
 
 def main() -> int:

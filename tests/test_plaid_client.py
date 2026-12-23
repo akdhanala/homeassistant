@@ -46,7 +46,7 @@ def test_client_uses_plaid_env(keys, monkeypatch, env, expected):
     plaid_client.make_client()
     assert seen["environment"] is expected
     assert seen["max_retries"] == 0
-    assert seen["timeout"] == 5.0
+    assert seen["timeout"] == 30.0
 
 
 @pytest.mark.parametrize("env", [None, "", "development"])
