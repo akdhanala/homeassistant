@@ -5,6 +5,9 @@ __pycache__
 
 # Claude Code: personal settings stay out of git
 .claude/settings.local.json
+# Marketplace skills stay out of git
+.claude/skills/fastapi
+.claude/skills/plaid/
 
 # Environments: every env file (.env, .env.test, and the backups made by
 # plaid-setup.sh and `plaid keys write --force`) holds secrets.
