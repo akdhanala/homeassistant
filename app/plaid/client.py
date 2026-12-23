@@ -28,12 +28,12 @@ def load_access_tokens(raw: str) -> dict[str, str]:
     return tokens
 
 
-def make_client(timeout: float = 5.0) -> Plaid:
+def make_client(timeout: float = 30.0) -> Plaid:
     """A client for PLAID_ENV, which must be set explicitly.
 
     The SDK defaults to Production when no environment is given, and has no
     timeout or retries by default; we set a timeout and leave retries off so a
-    slow Plaid can't hold up the request that triggered a sync.
+    slow Plaid can't use up a sync's whole time budget.
     """
     name = os.environ.get("PLAID_ENV", "").strip().lower()
     if name not in ENVIRONMENTS:
