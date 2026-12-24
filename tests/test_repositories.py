@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.repositories.credit_card_reports import CreditCardReportRepository
 from app.repositories.transactions import TransactionRepository
 
 
@@ -25,4 +26,5 @@ def test_empty_changes_run_no_sql():
     session = MagicMock()
     TransactionRepository(session).upsert_many("chase", [])
     TransactionRepository(session).delete_many([])
+    CreditCardReportRepository(session).add_many([])
     session.execute.assert_not_called()

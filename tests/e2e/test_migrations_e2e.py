@@ -12,7 +12,9 @@ from app.db import alembic_config, make_engine
 pytestmark = pytest.mark.e2e
 
 PRE_ALEMBIC_SCHEMA = Path(__file__).with_name("pre_alembic_schema.sql").read_text()
-TABLES = {"alembic_version", "location_history", "plaid_sync", "transactions"}
+TABLES = {
+    "alembic_version", "credit_card_reports", "location_history", "plaid_sync", "transactions",
+}
 
 
 @pytest.fixture
@@ -61,6 +63,37 @@ def test_expanding_location_history_keeps_its_rows(engine):
     assert row.pop("recorded_at") is not None
     assert {k: v for k, v in row.items() if v is not None} == old
     assert len(row) == len(old) + 19
+
+
+def test_payment_channel_is_filled_from_raw(engine):
+    upgrade(engine, "0003")
+    with engine.begin() as conn:
+        conn.execute(text(
+            "INSERT INTO transactions"
+            " (transaction_id, alias, account_id, date, amount, name, pending, raw, updated_at)"
+            " VALUES ('t1', 'chase', 'acct', '2026-12-01', 1, 'SHOP', false,"
+            " '{\"payment_channel\": \"in store\"}', 'epoch'),"
+            " ('t2', 'chase', 'acct', '2026-12-01', 1, 'SHOP', false, '{}', 'epoch')"
+        ))
+    select = text("SELECT * FROM transactions ORDER BY transaction_id")
+    with engine.connect() as conn:
+        before = [dict(row) for row in conn.execute(select).mappings()]
+    upgrade(engine, "0004")
+    with engine.connect() as conn:
+        after = [dict(row) for row in conn.execute(select).mappings()]
+    assert [row.pop("payment_channel") for row in after] == ["in store", None]
+    assert after == before
+
+
+def test_downgrade_restores_the_view_and_drops_the_column(engine):
+    upgrade(engine)
+    command.downgrade(alembic_config(engine), "0003")
+    assert "credit_card_reports" not in inspect(engine).get_table_names()
+    columns = {c["name"] for c in inspect(engine).get_columns("transactions")}
+    assert "payment_channel" not in columns
+    with engine.connect() as conn:
+        view = conn.scalar(text("SELECT pg_get_viewdef('claude.transactions'::regclass)"))
+    assert "raw ->> 'payment_channel'" in view
 
 
 def test_check_notices_a_difference_from_the_models(engine):

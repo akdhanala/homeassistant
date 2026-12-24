@@ -78,7 +78,8 @@ def test_transactions_name_the_raw_fields_that_have_a_value(db):
     raw = {
         "authorized_datetime": "2026-12-01T00:00:00Z",
         "datetime": None,
-        "payment_channel": "in store",
+        # The view reads the column instead.
+        "payment_channel": "other",
         "counterparties": [],
         "pending": False,
         "location": {"city": "Paris", "lat": None},
@@ -86,8 +87,9 @@ def test_transactions_name_the_raw_fields_that_have_a_value(db):
     }
     db.execute("TRUNCATE transactions")
     db.execute(
-        "INSERT INTO transactions (transaction_id, alias, account_id, date, amount, name, pending, raw)"
-        " VALUES ('t1', 'chase', 'acct', '2026-12-01', 1, 'SHOP', false, %s)",
+        "INSERT INTO transactions (transaction_id, alias, account_id, date, amount, name, pending,"
+        " payment_channel, raw)"
+        " VALUES ('t1', 'chase', 'acct', '2026-12-01', 1, 'SHOP', false, 'in store', %s)",
         [Jsonb(raw)],
     )
     assert db.execute(

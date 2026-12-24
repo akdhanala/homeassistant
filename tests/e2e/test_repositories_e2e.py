@@ -1,15 +1,17 @@
-"""The Plaid repositories against Postgres. Locations are covered by the
-OwnTracks tests."""
+"""The Plaid and report repositories against Postgres. Locations are covered
+by the OwnTracks tests."""
 
 from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
 import pytest
+from psycopg.errors import CheckViolation
 from sqlalchemy.orm import Session
 
 from app.db import make_engine
 from app.plaid import sync as plaid_sync
+from app.repositories.credit_card_reports import CreditCardReportRepository
 from app.repositories.plaid_sync import PlaidSyncRepository
 from app.repositories.transactions import TransactionRepository
 
@@ -21,7 +23,7 @@ HOUR = timedelta(hours=1)
 
 @pytest.fixture
 def session(db, database_url):
-    db.execute("TRUNCATE plaid_sync, transactions")
+    db.execute("TRUNCATE plaid_sync, transactions, credit_card_reports")
     with Session(make_engine(database_url)) as session:
         yield session
 
@@ -39,6 +41,7 @@ def row(transaction_id, **overrides):
         "category": None,
         "category_detail": None,
         "pending": True,
+        "payment_channel": None,
         "raw": {"id": transaction_id, "tags": ["a"]},
         **overrides,
     }
@@ -72,7 +75,8 @@ def test_upsert_inserts_then_updates_every_column(session, db):
     changed = row(
         "t1", account_id="acct2", date=date(2026, 12, 2), authorized_date=date(2026, 12, 1),
         amount=Decimal("-5.00"), currency="EUR", name="CAFE", merchant_name="Cafe",
-        category="FOOD", category_detail="FOOD_COFFEE", pending=False, raw={"id": "new"},
+        category="FOOD", category_detail="FOOD_COFFEE", pending=False,
+        payment_channel="in store", raw={"id": "new"},
     )
     upsert(session, changed)
     columns = ", ".join(changed)
@@ -107,3 +111,71 @@ def test_failed_save_keeps_the_claim_but_no_changes(session, db):
         plaid_sync.sync_alias(session, None, "chase", "access-x", HOUR)
     assert db.execute("SELECT count(*) FROM transactions").fetchone() == (0,)
     assert db.execute("SELECT alias, cursor FROM plaid_sync").fetchall() == [("chase", None)]
+
+
+def report(session, *rows):
+    with session.begin():
+        CreditCardReportRepository(session).add_many(list(rows))
+
+
+def unreported(session):
+    with session.begin():
+        found = CreditCardReportRepository(session).unreported_transactions()
+        return [t.transaction_id for t in found]
+
+
+def test_report_is_stored_and_undecided_by_default(session, db):
+    report(session, {"transaction_id": "t1", "location_ids": [2**40, 1]})
+    report(session, {"transaction_id": "t2", "location_ids": [], "decision": "ok", "reason": "Home"})
+    assert db.execute(
+        "SELECT transaction_id, location_ids, decision, reason, created_at IS NOT NULL"
+        " FROM credit_card_reports ORDER BY 1"
+    ).fetchall() == [("t1", [2**40, 1], "undecided", None, True), ("t2", [], "ok", "Home", True)]
+
+
+def test_database_rejects_an_unknown_decision(session, db):
+    with pytest.raises(CheckViolation):
+        db.execute(
+            "INSERT INTO credit_card_reports (transaction_id, location_ids, decision)"
+            " VALUES ('t1', '{}', 'maybe')"
+        )
+
+
+def test_second_report_for_a_transaction_keeps_the_first(session, db):
+    report(session, {"transaction_id": "t1", "location_ids": [1]})
+    report(
+        session,
+        {"transaction_id": "t1", "location_ids": [2]},
+        {"transaction_id": "t2", "location_ids": [3]},
+    )
+    assert db.execute(
+        "SELECT transaction_id, location_ids FROM credit_card_reports ORDER BY 1"
+    ).fetchall() == [("t1", [1]), ("t2", [3])]
+
+
+def test_unreported_transactions_are_pending_and_oldest_first(session):
+    upsert(
+        session,
+        row("t1", date=date(2026, 12, 3)),
+        row("t2", date=date(2026, 12, 2)),
+        row("reported"),
+        row("posted", pending=False),
+    )
+    report(session, {"transaction_id": "reported", "location_ids": []})
+    assert unreported(session) == ["t2", "t1"]
+
+
+def test_report_outlives_its_charge_posting(session, db):
+    upsert(session, row("pending"))
+    report(session, {"transaction_id": "pending", "location_ids": [1]})
+    # What a sync does when Plaid says the charge posted.
+    with session.begin():
+        transactions = TransactionRepository(session)
+        posted = row("posted", pending=False, raw={"pending_transaction_id": "pending"})
+        transactions.upsert_many("chase", [posted])
+        transactions.delete_many(["pending"])
+    assert unreported(session) == []
+    assert db.execute(
+        "SELECT t.transaction_id, r.location_ids FROM transactions t"
+        " JOIN credit_card_reports r ON r.transaction_id = t.raw->>'pending_transaction_id'"
+    ).fetchall() == [("posted", [1])]
