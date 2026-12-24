@@ -80,6 +80,10 @@ If a bank fails in the daily sync, the others still sync. If the sync runs out o
 
 Amounts use Plaid's sign, so positive means money out of the account.
 
+### Credit card reports
+
+A second schedule in `vercel.json` calls `POST /reporting/creditcard` daily at 12:00 UTC, also with `CRON_SECRET`. The endpoint does nothing yet.
+
 ## Change the database
 
 Tables are defined as [SQLAlchemy](https://docs.sqlalchemy.org) models in `app/models.py`, and [Alembic](https://alembic.sqlalchemy.org) migrations in `app/migrations/versions` bring a database up to date with them. To change a table, edit its model, then generate a migration by comparing the models with an up-to-date **development** database:

@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app import auth, db
-from app.routers import health, owntracks, plaid
+from app.routers import health, owntracks, plaid, reporting
 
 
 @asynccontextmanager
@@ -24,3 +24,4 @@ app = FastAPI(
 app.include_router(health.router)
 app.include_router(owntracks.router)
 app.include_router(plaid.router)
+app.include_router(reporting.router)
