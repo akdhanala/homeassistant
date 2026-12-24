@@ -13,7 +13,8 @@ pytestmark = pytest.mark.e2e
 
 PRE_ALEMBIC_SCHEMA = Path(__file__).with_name("pre_alembic_schema.sql").read_text()
 TABLES = {
-    "alembic_version", "credit_card_reports", "location_history", "plaid_sync", "transactions",
+    "alembic_version", "credit_card_reports", "location_history", "places", "plaid_sync",
+    "transactions",
 }
 
 

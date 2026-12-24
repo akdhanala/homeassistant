@@ -4,6 +4,7 @@
 import datetime as dt
 from decimal import Decimal
 from enum import StrEnum
+from uuid import UUID
 
 from sqlalchemy import BigInteger, DateTime, Double, Enum, Index, Numeric, Text, func
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
@@ -124,3 +125,40 @@ class CreditCardReport(Base):
     )
     reason: Mapped[str | None]
     created_at: Mapped[dt.datetime] = mapped_column(server_default=func.now())
+
+
+class Place(Base):
+    """Places, such as shops and restaurants, from Overture Maps. Never deleted,
+    even if Overture drops them, so other tables can refer to them.
+
+    See https://docs.overturemaps.org/schema/reference/places/place/. NULL means
+    Overture doesn't say.
+    """
+
+    __tablename__ = "places"
+    __table_args__ = (Index("places_latitude_longitude", "latitude", "longitude"),)
+
+    # Overture's own ID (GERS), which usually stays the same between releases.
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    latitude: Mapped[float]
+    longitude: Mapped[float]
+    name: Mapped[str | None]
+    # One of about 280 simple labels.
+    basic_category: Mapped[str | None]
+    # From Overture's detailed taxonomy: the category, and the path down to it.
+    category: Mapped[str | None]
+    category_path: Mapped[list[str] | None]
+    # 0 to 1: how likely it is that the place exists.
+    confidence: Mapped[float | None]
+    # "open", "temporarily_closed" or "permanently_closed".
+    operating_status: Mapped[str | None]
+    brand: Mapped[str | None]
+    brand_wikidata: Mapped[str | None]
+    # The first address, if there are several.
+    street: Mapped[str | None]
+    locality: Mapped[str | None]
+    region: Mapped[str | None]
+    postcode: Mapped[str | None]
+    country: Mapped[str | None]
+    websites: Mapped[list[str] | None]
+    phones: Mapped[list[str] | None]
