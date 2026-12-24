@@ -39,6 +39,7 @@ def row(transaction_id, **overrides):
         "category": None,
         "category_detail": None,
         "pending": True,
+        "payment_channel": None,
         "raw": {"id": transaction_id, "tags": ["a"]},
         **overrides,
     }
@@ -72,7 +73,8 @@ def test_upsert_inserts_then_updates_every_column(session, db):
     changed = row(
         "t1", account_id="acct2", date=date(2026, 12, 2), authorized_date=date(2026, 12, 1),
         amount=Decimal("-5.00"), currency="EUR", name="CAFE", merchant_name="Cafe",
-        category="FOOD", category_detail="FOOD_COFFEE", pending=False, raw={"id": "new"},
+        category="FOOD", category_detail="FOOD_COFFEE", pending=False,
+        payment_channel="in store", raw={"id": "new"},
     )
     upsert(session, changed)
     columns = ", ".join(changed)

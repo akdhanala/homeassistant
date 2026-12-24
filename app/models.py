@@ -3,8 +3,9 @@
 # A module import, because BankTransaction's `date` column would shadow the type.
 import datetime as dt
 from decimal import Decimal
+from enum import StrEnum
 
-from sqlalchemy import BigInteger, DateTime, Double, Index, Numeric, Text, func
+from sqlalchemy import BigInteger, DateTime, Double, Enum, Index, Numeric, Text, func
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -86,5 +87,40 @@ class BankTransaction(Base):
     category: Mapped[str | None]
     category_detail: Mapped[str | None]
     pending: Mapped[bool]
+    # "in store", "online" or "other".
+    payment_channel: Mapped[str | None]
     raw: Mapped[dict] = mapped_column(JSONB)
     updated_at: Mapped[dt.datetime] = mapped_column(server_default=func.now())
+
+
+class Decision(StrEnum):
+    SUSPECTED = "suspected"
+    OK = "ok"
+    UNDECIDED = "undecided"
+
+
+class CreditCardReport(Base):
+    """Where the phones were around a pending charge, and whether it looks
+    like ours. At most one per transaction."""
+
+    __tablename__ = "credit_card_reports"
+
+    # The pending transaction's ID. Not a foreign key, because Plaid replaces
+    # that transaction when the charge posts, and the report should outlive it.
+    # The posted one has this ID in raw->>'pending_transaction_id'.
+    transaction_id: Mapped[str] = mapped_column(primary_key=True)
+    # The location_history rows considered; empty if no phone reported.
+    location_ids: Mapped[list[int]] = mapped_column(ARRAY(BigInteger))
+    decision: Mapped[Decision] = mapped_column(
+        Enum(
+            Decision,
+            name="credit_card_reports_decision",
+            native_enum=False,
+            create_constraint=True,
+            length=None,
+            values_callable=lambda decisions: [d.value for d in decisions],
+        ),
+        server_default=Decision.UNDECIDED.value,
+    )
+    reason: Mapped[str | None]
+    created_at: Mapped[dt.datetime] = mapped_column(server_default=func.now())

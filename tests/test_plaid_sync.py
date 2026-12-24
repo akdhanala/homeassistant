@@ -127,6 +127,7 @@ def test_to_row():
         "category": "FOOD_AND_DRINK",
         "category_detail": "FOOD_AND_DRINK_COFFEE",
         "pending": False,
+        "payment_channel": "in store",
     }
     assert raw["transaction_id"] == "t1"
 
