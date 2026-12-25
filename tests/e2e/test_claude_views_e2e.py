@@ -29,6 +29,12 @@ COLUMNS = {
         "category", "category_detail", "pending", "payment_channel", "raw_fields", "updated_at",
     },
     "plaid_sync": {"alias", "last_attempt_at", "last_synced_at"},
+    "place_cities": {"id", "name", "release", "refreshed_at"},
+    "places": {
+        "id", "city_id", "latitude", "longitude", "name", "basic_category", "category",
+        "category_path", "confidence", "operating_status", "brand", "brand_wikidata", "street",
+        "locality", "region", "postcode", "country", "websites", "phones",
+    },
 }
 
 
@@ -105,7 +111,10 @@ def test_transactions_name_the_raw_fields_that_have_a_value(db):
 def test_login_reads_only_the_views(db, reader):
     for view in COLUMNS:
         reader.execute(f"SELECT * FROM claude.{view}")
-    for table in ("location_history", "transactions", "plaid_sync", "alembic_version"):
+    for table in (
+        "location_history", "transactions", "plaid_sync", "place_cities", "places",
+        "alembic_version",
+    ):
         with pytest.raises(InsufficientPrivilege):
             reader.execute(f"SELECT * FROM public.{table}")
 

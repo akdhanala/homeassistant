@@ -13,8 +13,8 @@ pytestmark = pytest.mark.e2e
 
 PRE_ALEMBIC_SCHEMA = Path(__file__).with_name("pre_alembic_schema.sql").read_text()
 TABLES = {
-    "alembic_version", "credit_card_reports", "location_history", "places", "plaid_sync",
-    "transactions",
+    "alembic_version", "credit_card_reports", "location_history", "place_cities", "places",
+    "plaid_sync", "transactions",
 }
 
 
@@ -89,7 +89,7 @@ def test_payment_channel_is_filled_from_raw(engine):
 def test_downgrade_restores_the_view_and_drops_the_column(engine):
     upgrade(engine)
     command.downgrade(alembic_config(engine), "0003")
-    assert "credit_card_reports" not in inspect(engine).get_table_names()
+    assert not {"credit_card_reports", "place_cities"} & set(inspect(engine).get_table_names())
     columns = {c["name"] for c in inspect(engine).get_columns("transactions")}
     assert "payment_channel" not in columns
     with engine.connect() as conn:
