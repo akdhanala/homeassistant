@@ -80,9 +80,17 @@ If a bank fails in the daily sync, the others still sync. If the sync runs out o
 
 Amounts use Plaid's sign, so positive means money out of the account.
 
+### Places
+
+A schedule in `vercel.json` calls `POST /places-refresh` daily at 09:00 UTC, also with `CRON_SECRET`. It fills the `places` table with the shops, restaurants and other places that [Overture Maps](https://docs.overturemaps.org/guides/places/) lists in each city a phone was in recently, and deletes those of other cities. Overture is free and needs no account.
+
+Overture releases new data monthly, so most runs load only cities that are new. If a run fails or takes over 240 seconds, it shows as failed in Vercel, and the next one loads the cities that are left. To retry sooner, run `vercel schedules invoke places-refresh`.
+
+"Recently" means the last 30 days. To keep fewer cities, set `PLACES_LOOKBACK_DAYS` to a lower number in the Vercel project settings, then redeploy. Postgres keeps the space of deleted places for new ones; to give it back to Neon, run `VACUUM FULL places`. A city that would take the table over 1,000,000 places, about 400 MB, isn't loaded, and the run fails.
+
 ### Credit card reports
 
-A second schedule in `vercel.json` calls `POST /reporting/creditcard` daily at 12:00 UTC, also with `CRON_SECRET`. The endpoint does nothing yet.
+Another schedule calls `POST /reporting/creditcard` daily at 12:00 UTC, also with `CRON_SECRET`. The endpoint does nothing yet.
 
 ## Change the database
 

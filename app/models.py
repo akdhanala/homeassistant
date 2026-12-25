@@ -6,7 +6,7 @@ from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID
 
-from sqlalchemy import BigInteger, DateTime, Double, Enum, Index, Numeric, Text, func
+from sqlalchemy import BigInteger, DateTime, Double, Enum, ForeignKey, Index, Numeric, Text, func
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -127,9 +127,26 @@ class CreditCardReport(Base):
     created_at: Mapped[dt.datetime] = mapped_column(server_default=func.now())
 
 
+class PlaceCity(Base):
+    """The cities whose places are loaded: those a phone was in recently."""
+
+    __tablename__ = "place_cities"
+
+    # Overture's ID for the division, which may be a county (see app/places/overture.py).
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    # The Overture release its places were last loaded from, such as "2026-12-16.0".
+    release: Mapped[str]
+    refreshed_at: Mapped[dt.datetime] = mapped_column(server_default=func.now())
+
+
 class Place(Base):
-    """Places, such as shops and restaurants, from Overture Maps. Never deleted,
-    even if Overture drops them, so other tables can refer to them.
+    """Places, such as shops and restaurants, from Overture Maps, for the cities
+    in place_cities.
+
+    One that Overture drops stays, but a city's places are all deleted once no
+    phone has been there recently. So copy what you need from a place instead of
+    pointing a foreign key at it.
 
     See https://docs.overturemaps.org/schema/reference/places/place/. NULL means
     Overture doesn't say.
@@ -140,6 +157,7 @@ class Place(Base):
 
     # Overture's own ID (GERS), which usually stays the same between releases.
     id: Mapped[UUID] = mapped_column(primary_key=True)
+    city_id: Mapped[UUID] = mapped_column(ForeignKey(PlaceCity.id))
     latitude: Mapped[float]
     longitude: Mapped[float]
     name: Mapped[str | None]
