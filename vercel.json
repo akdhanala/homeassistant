@@ -6,6 +6,11 @@
       "path": "/plaid/sync",
       "requestMethod": "POST"
     },
+    "places-refresh": {
+      "schedule": "0 9 * * *",
+      "path": "/places-refresh",
+      "requestMethod": "POST"
+    },
     "credit-card-report": {
       "schedule": "0 12 * * *",
       "path": "/reporting/creditcard",
