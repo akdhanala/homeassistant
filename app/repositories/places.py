@@ -1,7 +1,7 @@
 from collections.abc import Collection, Iterable
 from uuid import UUID
 
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import column, delete, func, select, table, text, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -9,20 +9,8 @@ from app.models import Place, PlaceCity
 
 
 COLUMNS = [c.name for c in Place.__table__.columns]
-
-
-def _columns(prefix: str = "") -> str:
-    return ", ".join(prefix + name for name in COLUMNS)
-
-
-# Skips unchanged rows, because rewriting one leaves a dead copy taking up space.
-# In ID order, so that two runs at once can't deadlock.
-UPSERT = f"""
-INSERT INTO places ({_columns()})
-SELECT {_columns()} FROM new_places ORDER BY id
-ON CONFLICT (id) DO UPDATE SET ({_columns()}) = ROW({_columns("excluded.")})
-WHERE ({_columns("places.")}) IS DISTINCT FROM ({_columns("excluded.")})
-"""
+# The temporary table that save_city fills.
+NEW_PLACES = table("new_places", *(column(name) for name in COLUMNS))
 
 
 class PlaceRepository:
@@ -57,12 +45,21 @@ class PlaceRepository:
         connection = self.session.connection().connection.driver_connection
         with (
             connection.cursor() as cursor,
-            cursor.copy(f"COPY new_places ({_columns()}) FROM STDIN") as copy,
+            cursor.copy(f"COPY new_places ({', '.join(COLUMNS)}) FROM STDIN") as copy,
         ):
             for place in places:
                 row = {**place, "city_id": city_id}
                 copy.write_row([row[name] for name in COLUMNS])
-        self.session.execute(text(UPSERT))
+        # In ID order, so that two runs at once can't deadlock.
+        stmt = insert(Place).from_select(COLUMNS, select(NEW_PLACES).order_by(NEW_PLACES.c.id))
+        self.session.execute(
+            stmt.on_conflict_do_update(
+                index_elements=[Place.id],
+                set_={name: stmt.excluded[name] for name in COLUMNS},
+                # Skip unchanged rows: rewriting one leaves a dead copy taking up space.
+                where=tuple_(*Place.__table__.columns).is_distinct_from(tuple_(*stmt.excluded)),
+            )
+        )
 
     def delete_cities_except(self, city_ids: Collection[UUID]) -> int:
         """Delete all other cities and their places. Returns how many cities."""
