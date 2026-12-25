@@ -19,7 +19,8 @@ import duckdb
 
 CATALOG_URL = "https://stac.overturemaps.org/catalog.json"
 BUCKET = "s3://overturemaps-us-west-2/release"
-# The only writable folder on Vercel, kept for as long as the instance lives.
+# Vercel's filesystem is read-only except for /tmp, at least on Node.js. It doesn't
+# say so for Python: https://vercel.com/docs/functions/runtimes#file-system-support
 SCRATCH = Path(tempfile.gettempdir()) / "homeassistant-duckdb"
 BATCH = 10_000
 
