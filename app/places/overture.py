@@ -93,6 +93,7 @@ class Overture:
         root = root or f"{BUCKET}/{release}"
         self.areas = f"{root}/theme=divisions/type=division_area/*"
         self.places = f"{root}/theme=places/type=place/*"
+        SCRATCH.mkdir(exist_ok=True)
         self.db = duckdb.connect(
             config={
                 # Vercel gives the whole app 2 GB.
@@ -100,6 +101,9 @@ class Overture:
                 # More than Vercel's one CPU, since most of the time goes on downloads.
                 "threads": 4,
                 "temp_directory": str(SCRATCH / "spill"),
+                # DuckDB won't install extensions without a home folder that exists, or
+                # HOME set, which Vercel doesn't seem to do.
+                "home_directory": str(SCRATCH),
             }
         )
         self.db.execute(f"SET extension_directories = ['{SCRATCH / 'extensions'}']")

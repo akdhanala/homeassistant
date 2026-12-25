@@ -2,6 +2,8 @@
 DuckDB's extensions."""
 
 import io
+import tempfile
+from pathlib import Path
 from unittest.mock import patch
 from uuid import UUID
 
@@ -113,3 +115,12 @@ def test_malformed_release_is_rejected():
         pytest.raises(ValueError, match="Unexpected Overture release"),
     ):
         overture.latest_release()
+
+
+def test_installs_extensions_without_a_home_folder(monkeypatch):
+    monkeypatch.delenv("HOME", raising=False)
+    # An empty folder, because DuckDB doesn't check for a home folder if the
+    # extensions are already there. Deleted afterwards, as they take 95 MB.
+    with tempfile.TemporaryDirectory() as folder:
+        monkeypatch.setattr(overture, "SCRATCH", Path(folder) / "duckdb")
+        Overture("test").db.close()
