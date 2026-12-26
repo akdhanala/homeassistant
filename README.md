@@ -82,11 +82,13 @@ Amounts use Plaid's sign, so positive means money out of the account.
 
 ### Places
 
-A schedule in `vercel.json` calls `POST /places-refresh` daily at 09:00 UTC, also with `CRON_SECRET`. It fills the `places` table with the shops, restaurants and other places that [Overture Maps](https://docs.overturemaps.org/guides/places/) lists in each city a phone was in recently, and deletes those of other cities. Overture is free and needs no account.
+A schedule in `vercel.json` calls `POST /places-refresh` daily at 09:00 UTC, also with `CRON_SECRET`. It fills the `places` table with the shops, restaurants and other places that [Overture Maps](https://docs.overturemaps.org/guides/places/) lists around the phones' recent locations, and deletes the others. Overture is free and needs no account.
 
-Overture releases new data monthly, so most runs load only cities that are new. If a run fails or takes over 240 seconds, it shows as failed in Vercel, and the next one loads the cities that are left. To retry sooner, run `vercel schedules invoke places-refresh`.
+Locations up to 2.5 km apart are grouped into a cluster, and each cluster gets the smallest box, at any angle, that holds it plus 500 m on every side. Clusters whose boxes would overlap are merged, so no place is loaded twice. The boxes are stored in `place_clusters`.
 
-"Recently" means the last 30 days. To keep fewer cities, set `PLACES_LOOKBACK_DAYS` to a lower number in the Vercel project settings, then redeploy. Postgres keeps the space of deleted places for new ones; to give it back to Neon, run `VACUUM FULL places`. A city that would take the table over 1,000,000 places, about 400 MB, isn't loaded, and the run fails.
+Overture releases new data monthly, so most runs load only clusters that are new or that have outgrown their box. A new release reloads them all, fitting each box to its cluster again. If a run fails or takes over 240 seconds, it shows as failed in Vercel, and the next one loads the clusters that are left. To retry sooner, run `vercel schedules invoke places-refresh`.
+
+"Recently" means the last 30 days. To keep fewer places, set `PLACES_LOOKBACK_DAYS` to a lower number in the Vercel project settings, then redeploy. Postgres keeps the space of deleted places for new ones; to give it back to Neon, run `VACUUM FULL places`. A cluster that would take the table over 1,000,000 places, about 400 MB, isn't loaded, and the run fails.
 
 ### Credit card reports
 
