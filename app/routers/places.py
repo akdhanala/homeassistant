@@ -9,7 +9,7 @@ router = APIRouter(tags=["places"])
 
 @router.post("/places-refresh", dependencies=[Depends(require_cron_secret)])
 def places_refresh() -> dict[str, str]:
-    """Load places for the cities the phones were in recently. Called on a
+    """Load places around the phones' recent locations. Called on a
     schedule by Vercel (see vercel.json), which shows the run as failed if this
     returns an error."""
     if not refresh_all():

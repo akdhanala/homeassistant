@@ -4,7 +4,7 @@ import time
 from unittest.mock import patch
 
 import pytest
-from overture_files import square
+from shapely import Point
 from sqlalchemy.orm import Session
 
 from app.db import make_engine
@@ -14,15 +14,15 @@ from app.places.overture import Overture
 
 pytestmark = pytest.mark.e2e
 
-EAST, WEST = (1, "East", "locality", square(10, 0, 4)), (2, "West", "locality", square(0, 0, 4))
-IN_EAST, IN_WEST = (1.0, 11.0), (1.0, 1.0)  # latitude, longitude
+# Latitude, longitude. A box reaches 0.0045 degrees (500 m) past its points, and
+# points up to 0.022 degrees (2,500 m) apart share one.
+EAST, EAST_2, EAST_3, WEST = (0.0, 10.0), (0.0, 10.02), (0.0, 10.04), (0.0, 1.0)
 
 
 @pytest.fixture(autouse=True)
 def files(db, overture_files):
-    db.execute("TRUNCATE places, place_cities")
-    overture_files.write_areas(EAST, WEST)
-    overture_files.write_places((1, 11, 1), (2, 12, 2), (3, 1, 1), (4, 100, 1))
+    db.execute("TRUNCATE places, place_clusters")
+    overture_files.write_places((1, 10, 0), (2, 10.001, 0), (3, 10.021, 0), (4, 1, 0), (5, 10, 1))
     return overture_files
 
 
@@ -46,89 +46,159 @@ def visit(db, point, days_ago=0):
     )
 
 
-def cities(db):
-    return dict(db.execute("SELECT name, release FROM place_cities").fetchall())
+def clusters(db):
+    return dict(db.execute("SELECT id, release FROM place_clusters").fetchall())
 
 
 def places(db):
     return [i.int for (i,) in db.execute("SELECT id FROM places ORDER BY id").fetchall()]
 
 
-def test_loads_only_visited_cities_once_per_release(db, run):
-    visit(db, IN_EAST)
+def failing_near(point):
+    """Make downloads of a box that holds this point fail."""
+    load = Overture.load_places
+
+    def load_places(self, box):
+        if box.contains(Point(point[1], point[0])):
+            raise RuntimeError
+        return load(self, box)
+
+    return patch.object(Overture, "load_places", load_places)
+
+
+def test_loads_only_around_visits_once_per_release(db, run):
+    visit(db, EAST)
     assert run()
-    assert (cities(db), places(db)) == ({"East": "r1"}, [1, 2])
+    assert (list(clusters(db).values()), places(db)) == (["r1"], [1, 2])
+    visit(db, (0.001, 10.001))  # Inside the box.
     with patch.object(Overture, "load_places") as load:
         assert run()
     load.assert_not_called()
 
 
+def test_visit_outside_the_box_grows_it(db, run):
+    visit(db, EAST)
+    assert run()
+    before = clusters(db)
+    visit(db, EAST_2)
+    assert run()
+    assert (clusters(db), places(db)) == (before, [1, 2, 3])
+
+
+def test_visit_between_two_clusters_merges_them(db, run):
+    visit(db, EAST)
+    visit(db, EAST_3)
+    assert run()
+    assert (len(clusters(db)), places(db)) == (2, [1, 2])
+    visit(db, EAST_2)
+    assert run()
+    assert (len(clusters(db)), places(db)) == (1, [1, 2, 3])
+
+
 def test_new_release_updates_and_adds_but_keeps_dropped_places(db, run, files):
-    visit(db, IN_EAST)
+    visit(db, EAST)
     assert run()
-    files.write_places((2, 12, 2, {"names": {"primary": "Renamed"}}), (5, 13, 1))
+    [cluster_id] = clusters(db)
+    files.write_places((2, 10.001, 0, {"names": {"primary": "Renamed"}}), (6, 10, 0.001))
     assert run("r2")
-    assert cities(db) == {"East": "r2"}
+    assert clusters(db) == {cluster_id: "r2"}
     names = db.execute("SELECT id, name FROM places ORDER BY id").fetchall()
-    assert [(i.int, name) for i, name in names] == [(1, None), (2, "Renamed"), (5, None)]
+    assert [(i.int, name) for i, name in names] == [(1, None), (2, "Renamed"), (6, None)]
 
 
-def test_cities_outside_the_lookback_are_deleted(db, run):
-    visit(db, IN_EAST, days_ago=20)
-    visit(db, IN_WEST)
-    visit(db, (1.0, 100.0))  # In no city.
+def test_box_shrinks_only_with_a_new_release(db, run):
+    visit(db, EAST, days_ago=20)
+    visit(db, EAST_2)
     assert run()
-    assert places(db) == [1, 2, 3]
     assert run(days=15)
-    assert (cities(db), places(db)) == ({"West": "r1"}, [3])
-
-
-def test_one_failing_city_does_not_stop_the_others(db, run):
-    visit(db, IN_EAST, days_ago=1)
-    visit(db, IN_WEST)
-    load = Overture.load_places
-
-    def fail_for_east(self, city):
-        if city.name == "East":
-            raise RuntimeError
-        return load(self, city)
-
-    with patch.object(Overture, "load_places", fail_for_east):
-        assert not run()
-    assert (cities(db), places(db)) == ({"West": "r1"}, [3])
-    assert run()
     assert places(db) == [1, 2, 3]
+    assert run("r2", days=15)
+    assert places(db) == [3]
+
+
+def test_clusters_outside_the_lookback_are_deleted(db, run):
+    visit(db, EAST, days_ago=20)
+    visit(db, WEST)
+    assert run()
+    assert places(db) == [1, 2, 4]
+    assert run(days=15)
+    assert (len(clusters(db)), places(db)) == (1, [4])
+    db.execute("TRUNCATE location_history")
+    assert run()
+    assert (clusters(db), places(db)) == ({}, [])
+
+
+def test_one_failing_cluster_does_not_stop_the_others(db, run):
+    visit(db, EAST)
+    visit(db, WEST)
+    with failing_near(EAST):
+        assert not run()
+    assert places(db) == [4]
+    assert run()
+    assert places(db) == [1, 2, 4]
+
+
+def test_failed_merge_keeps_the_boxes_it_would_have_replaced(db, run):
+    visit(db, EAST)
+    visit(db, EAST_3)
+    visit(db, WEST, days_ago=20)
+    assert run()
+    assert (len(clusters(db)), places(db)) == (3, [1, 2, 4])
+    visit(db, EAST_2)
+    with failing_near(EAST_2):
+        assert not run(days=15)
+    # West goes, as it has nothing to do with the failure.
+    assert (len(clusters(db)), places(db)) == (2, [1, 2])
+
+
+def test_failed_part_of_a_split_keeps_its_places(db, run):
+    visit(db, EAST)
+    visit(db, EAST_2, days_ago=20)
+    visit(db, EAST_3)
+    assert run()
+    assert (len(clusters(db)), places(db)) == (1, [1, 2, 3])
+    # In the new release, the two ends get a box each.
+    with failing_near(EAST):
+        assert not run("r2", days=15)
+    assert {1, 2} <= set(places(db))
+    assert run("r2", days=15)
+    assert (list(clusters(db).values()), places(db)) == (["r2", "r2"], [1, 2])
 
 
 def test_interrupted_save_leaves_the_old_places(db, run):
-    visit(db, IN_EAST)
+    visit(db, EAST)
     assert run()
 
     def interrupted(self):
         yield {"id": "00000000-0000-0000-0000-000000000009"}
 
-    with patch.object(Overture, "read_places", interrupted):
+    with patch("app.places.overture.LoadedPlaces.read", interrupted):
         assert not run("r2")
-    assert (cities(db), places(db)) == ({"East": "r1"}, [1, 2])
+    assert (list(clusters(db).values()), places(db)) == (["r1"], [1, 2])
 
 
-def test_failed_lookup_deletes_nothing(db, run):
-    visit(db, IN_EAST, days_ago=20)
+def test_failed_planning_deletes_nothing(db, run):
+    visit(db, EAST, days_ago=20)
     assert run()
-    with patch.object(Overture, "find_cities", side_effect=OSError), pytest.raises(OSError):
+    with patch.object(places_refresh, "plan_boxes", side_effect=OSError), pytest.raises(OSError):
         run(days=15)
     assert places(db) == [1, 2]
 
 
-def test_no_city_is_started_after_the_deadline(db, run):
-    visit(db, IN_EAST)
-    assert not run(seconds=-1)
+def test_no_cluster_is_loaded_after_the_deadline(db, run):
+    visit(db, EAST)
+    with patch.object(Overture, "load_places") as load:
+        assert not run(seconds=-1)
+    load.assert_not_called()
     assert places(db) == []
 
 
-def test_city_over_the_cap_is_not_loaded(db, run, monkeypatch):
+def test_cluster_over_the_cap_is_not_loaded(db, run, monkeypatch):
     monkeypatch.setattr(places_refresh, "MAX_PLACES", 2)
-    visit(db, IN_EAST, days_ago=1)
-    visit(db, IN_WEST)
-    assert not run()
-    assert (cities(db), places(db)) == ({"East": "r1"}, [1, 2])
+    visit(db, EAST)
+    assert run()
+    # Places that are already loaded don't count twice.
+    assert run("r2")
+    visit(db, WEST)
+    assert not run("r2")
+    assert (list(clusters(db).values()), places(db)) == (["r2"], [1, 2])
