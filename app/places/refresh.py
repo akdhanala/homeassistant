@@ -8,7 +8,6 @@ import logging
 import os
 import time
 import traceback
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from uuid import UUID, uuid4
 
 from shapely import Polygon
@@ -16,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app import db
 from app.places.clusters import plan_boxes
-from app.places.overture import LoadedPlaces, Overture, latest_release
+from app.places.overture import Overture, latest_release
 from app.repositories.locations import LocationRepository
 from app.repositories.places import PlaceRepository
 
@@ -26,20 +25,13 @@ log = logging.getLogger(__name__)
 DEFAULT_LOOKBACK_DAYS = 30
 # About 400 MB, of the 1 GB that Neon's free plan allows.
 MAX_PLACES = 1_000_000
-# No cluster is started or saved after this long. Leaves room to finish those under
-# way before Vercel's 300-second limit.
+# No cluster is started after this long. Leaves room to finish the last one before
+# Vercel's 300-second limit.
 BUDGET_SECONDS = 240.0
-# How many clusters to download at once. More are faster, but each adds hundreds of
-# MB, some of it outside DuckDB's memory limit, and Vercel gives the app 2 GB.
-DOWNLOADS = 2
 
 
 class TooManyPlaces(Exception):
     """Loading a cluster would take the table over MAX_PLACES."""
-
-
-class OutOfTime(Exception):
-    """The deadline has passed."""
 
 
 def lookback_days() -> int:
@@ -81,19 +73,14 @@ def _replacements(
     return new, set(left)
 
 
-def _load(overture: Overture, box: Polygon, deadline: float) -> LoadedPlaces:
-    if time.monotonic() >= deadline:
-        raise OutOfTime
-    return overture.load_places(box)
-
-
-def _save(session: Session, release: str, cluster_id: UUID, box: Polygon, loaded: LoadedPlaces) -> None:
-    """Save a box's places, all or nothing."""
+def refresh_cluster(session: Session, overture: Overture, cluster_id: UUID, box: Polygon) -> int:
+    """Load a box's places and save them, all or nothing. Returns how many."""
     places = PlaceRepository(session)
-    with session.begin():
+    with overture.load_places(box) as loaded, session.begin():
         if places.count_outside(box) + loaded.count > MAX_PLACES:
             raise TooManyPlaces
-        places.save_cluster(cluster_id, box, release, loaded.read())
+        places.save_cluster(cluster_id, box, overture.release, loaded.read())
+        return loaded.count
 
 
 def refresh(session: Session, overture: Overture, days: int, deadline: float) -> bool:
@@ -113,22 +100,18 @@ def refresh(session: Session, overture: Overture, days: int, deadline: float) ->
     log.info("%d recent clusters, %d to load", len(boxes.kept) + len(new), len(new))
 
     missing = dict(new)
-    # Download several at once, but save one at a time, on this thread's session.
-    with ThreadPoolExecutor(DOWNLOADS) as pool:
-        downloads = {pool.submit(_load, overture, box, deadline): i for i, box in new.items()}
-        for number, download in enumerate(as_completed(downloads), 1):
-            cluster_id = downloads.pop(download)
-            try:
-                with download.result() as loaded:
-                    if time.monotonic() >= deadline:
-                        raise OutOfTime
-                    _save(session, overture.release, cluster_id, new[cluster_id], loaded)
-                    log.info("Loaded %d places for cluster %d of %d", loaded.count, number, len(new))
-                del missing[cluster_id]
-            except OutOfTime:
-                log.error("Places refresh ran out of time at cluster %d of %d", number, len(new))
-            except Exception as e:
-                log.error("Loading cluster %d of %d failed: %s", number, len(new), _describe(e))
+    # One at a time, because each download at once would take hundreds of MB more, and
+    # Vercel gives the app 2 GB.
+    for number, (cluster_id, box) in enumerate(new.items(), 1):
+        if time.monotonic() >= deadline:
+            log.error("Places refresh ran out of time at cluster %d of %d", number, len(new))
+            break
+        try:
+            count = refresh_cluster(session, overture, cluster_id, box)
+            log.info("Loaded %d places for cluster %d of %d", count, number, len(new))
+            del missing[cluster_id]
+        except Exception as e:
+            log.error("Loading cluster %d of %d failed: %s", number, len(new), _describe(e))
 
     # Keep what a box that failed would have replaced.
     retired = {i for i in retired if not any(old[i].intersects(box) for box in missing.values())}

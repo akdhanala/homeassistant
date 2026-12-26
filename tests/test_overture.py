@@ -3,7 +3,6 @@ DuckDB's extensions."""
 
 import io
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
@@ -56,12 +55,11 @@ def test_places_are_those_inside_the_polygon(source):
     }
 
 
-def test_boxes_loaded_at_once_stay_apart(source):
-    boxes = [TRIANGLE, box(39, -1, 41, 1), box(0, 0, 1, 1)] * 4
-    with ThreadPoolExecutor(4) as pool:
-        loaded = list(pool.map(source.load_places, boxes))
-    assert [places.count for places in loaded] == [2, 1, 0] * 4
-    assert [len(list(places.read())) for places in loaded] == [2, 1, 0] * 4
+def test_each_box_has_its_own_places(source):
+    boxes = [TRIANGLE, box(39, -1, 41, 1), box(0, 0, 1, 1)]
+    loaded = [source.load_places(area) for area in boxes]
+    assert [places.count for places in loaded] == [2, 1, 0]
+    assert [len(list(places.read())) for places in loaded] == [2, 1, 0]
 
 
 def test_latest_release():

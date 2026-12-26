@@ -110,8 +110,7 @@ class Overture:
         self.db.close()
 
     def load_places(self, box: Polygon) -> LoadedPlaces:
-        """Download the places inside a box of (longitude, latitude) points. Several
-        threads can do this at once."""
+        """Download the places inside a box of (longitude, latitude) points."""
         # A cursor is a connection of its own, with its own temporary tables.
         db = self.db.cursor()
         try:
