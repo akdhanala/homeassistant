@@ -6,9 +6,39 @@ from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID
 
-from sqlalchemy import BigInteger, DateTime, Double, Enum, ForeignKey, Index, Numeric, Text, func
+from shapely import Polygon
+from sqlalchemy import BigInteger, DateTime, Double, Enum, Index, Numeric, Text, func
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.types import UserDefinedType
+
+
+class PolygonType(UserDefinedType):
+    """Postgres's built-in `polygon`, as a shapely Polygon without holes."""
+
+    cache_ok = True
+
+    def get_col_spec(self, **_) -> str:
+        return "polygon"
+
+    def bind_processor(self, dialect):
+        def process(polygon: Polygon | None) -> str | None:
+            if polygon is None:
+                return None
+            # Postgres joins the last corner to the first itself.
+            corners = list(polygon.exterior.coords)[:-1]
+            return "(" + ",".join(f"({x!r},{y!r})" for x, y in corners) + ")"
+
+        return process
+
+    def result_processor(self, dialect, coltype):
+        def process(value: str | None) -> Polygon | None:
+            if value is None:
+                return None
+            numbers = [float(number) for number in value.strip("()").replace("),(", ",").split(",")]
+            return Polygon(list(zip(numbers[::2], numbers[1::2])))
+
+        return process
 
 
 class Base(DeclarativeBase):
@@ -17,6 +47,7 @@ class Base(DeclarativeBase):
         float: Double,
         dt.datetime: DateTime(timezone=True),
         list[str]: ARRAY(Text),
+        Polygon: PolygonType,
     }
 
 
@@ -127,24 +158,25 @@ class CreditCardReport(Base):
     created_at: Mapped[dt.datetime] = mapped_column(server_default=func.now())
 
 
-class PlaceCity(Base):
-    """The cities whose places are loaded: those a phone was in recently."""
+class PlaceCluster(Base):
+    """The areas whose places are loaded: a box around each cluster of the phones'
+    recent locations, or several that overlap (see app/places/clusters.py)."""
 
-    __tablename__ = "place_cities"
+    __tablename__ = "place_clusters"
 
-    # Overture's ID for the division, which may be a county (see app/places/overture.py).
     id: Mapped[UUID] = mapped_column(primary_key=True)
-    name: Mapped[str]
+    # Corners are (longitude, latitude).
+    area: Mapped[Polygon]
     # The Overture release its places were last loaded from, such as "2026-12-16.0".
     release: Mapped[str]
     refreshed_at: Mapped[dt.datetime] = mapped_column(server_default=func.now())
 
 
 class Place(Base):
-    """Places, such as shops and restaurants, from Overture Maps, for the cities
-    in place_cities.
+    """Places, such as shops and restaurants, from Overture Maps, inside the
+    areas in place_clusters.
 
-    One that Overture drops stays, but a city's places are all deleted once no
+    One that Overture drops stays, but an area's places are all deleted once no
     phone has been there recently. So copy what you need from a place instead of
     pointing a foreign key at it.
 
@@ -157,7 +189,6 @@ class Place(Base):
 
     # Overture's own ID (GERS), which usually stays the same between releases.
     id: Mapped[UUID] = mapped_column(primary_key=True)
-    city_id: Mapped[UUID] = mapped_column(ForeignKey(PlaceCity.id))
     latitude: Mapped[float]
     longitude: Mapped[float]
     name: Mapped[str | None]

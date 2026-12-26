@@ -13,7 +13,7 @@ pytestmark = pytest.mark.e2e
 
 PRE_ALEMBIC_SCHEMA = Path(__file__).with_name("pre_alembic_schema.sql").read_text()
 TABLES = {
-    "alembic_version", "credit_card_reports", "location_history", "place_cities", "places",
+    "alembic_version", "credit_card_reports", "location_history", "place_clusters", "places",
     "plaid_sync", "transactions",
 }
 
@@ -86,10 +86,36 @@ def test_payment_channel_is_filled_from_raw(engine):
     assert after == before
 
 
+def test_switching_from_cities_to_clusters_and_back_empties_places(engine):
+    one = "'00000000-0000-0000-0000-000000000001'"
+
+    def run(*statements):
+        with engine.begin() as conn:
+            for statement in statements:
+                conn.execute(text(statement))
+
+    def count_places():
+        with engine.connect() as conn:
+            return conn.scalar(text("SELECT count(*) FROM places"))
+
+    add_city_and_place = (
+        f"INSERT INTO place_cities VALUES ({one}, 'City', 'r1')",
+        f"INSERT INTO places (id, city_id, latitude, longitude) VALUES ({one}, {one}, 0, 0)",
+    )
+    upgrade(engine, "0006")
+    run(*add_city_and_place)
+    upgrade(engine, "0007")
+    assert count_places() == 0
+    run(f"INSERT INTO places (id, latitude, longitude) VALUES ({one}, 0, 0)")
+    command.downgrade(alembic_config(engine), "0006")
+    assert count_places() == 0
+    run(*add_city_and_place)
+
+
 def test_downgrade_restores_the_view_and_drops_the_column(engine):
     upgrade(engine)
     command.downgrade(alembic_config(engine), "0003")
-    assert not {"credit_card_reports", "place_cities"} & set(inspect(engine).get_table_names())
+    assert not {"credit_card_reports", "place_cities", "place_clusters"} & set(inspect(engine).get_table_names())
     columns = {c["name"] for c in inspect(engine).get_columns("transactions")}
     assert "payment_channel" not in columns
     with engine.connect() as conn:

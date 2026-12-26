@@ -5,13 +5,16 @@ Leaves logging alone, since it also runs inside the app.
 
 from alembic import context
 from sqlalchemy import text
+from sqlalchemy.dialects.postgresql.base import ischema_names
 
 from app import db
-from app.models import Base
+from app.models import Base, PolygonType
 
 
 # Any constant works, as long as nothing else in the database locks on it.
 LOCK_ID = 7_202_612_220
+# Lets Alembic recognize our polygon columns when it compares them with the models.
+ischema_names["polygon"] = PolygonType
 
 
 def run_migrations() -> None:

@@ -5,34 +5,19 @@ import io
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
-from uuid import UUID
 
 import pytest
-from overture_files import polygon, square
+from shapely import Polygon, box
 
 from app.places import overture
-from app.places.overture import City, Overture
+from app.places.overture import Overture
 
 
-def city(number, name):
-    return City(UUID(f"00000000-0000-0000-0000-{number:012}"), name)
+TRIANGLE = Polygon([(30, 0), (34, 0), (30, 4)])
 
 
 @pytest.fixture
 def source(overture_files):
-    """Areas along the equator. Points below are (latitude, longitude)."""
-    overture_files.write_areas(
-        (1, "Big", "locality", square(0, 0, 4)),
-        (2, "Small", "locality", square(0, 0, 1)),
-        (3, "Hood", "neighborhood", square(0, 0, 0.5)),
-        (4, "Admin", "localadmin", square(10, 0, 4)),
-        (5, "Small county", "county", square(10, 0, 2)),
-        (6, "County", "county", square(10, 0, 9)),
-        (7, "Triangle", "locality", polygon((30, 0), (34, 0), (30, 4))),
-        (8, "Behind", "county", square(30, 0, 4)),
-        (9, "Waters", "locality", square(50, 0, 4), "maritime"),
-        (10, "State", "region", square(50, 0, 9)),
-    )
     overture_files.write_places(
         (1, 30.5, 0.5, {
             "names": {"primary": "Cafe"}, "basic_category": "cafe",
@@ -46,44 +31,17 @@ def source(overture_files):
             "websites": ["https://example.com"], "phones": ["+1"],
         }),
         (2, 31, 1),
-        (3, 33.5, 3.5),  # In the triangle's bounding box only.
+        (3, 33.5, 3.5),  # In the triangle's bounds only.
         (4, 40, 0),
     )
     with Overture("test", str(overture_files.root)) as source:
         yield source
 
 
-@pytest.mark.parametrize(
-    "point, expected",
-    [
-        ((0.2, 0.2), city(2, "Small")),
-        ((3, 3), city(1, "Big")),
-        ((0.5, 10.5), city(4, "Admin")),
-        ((8, 18), city(6, "County")),
-        ((1, 31), city(7, "Triangle")),
-        ((3.5, 33.5), city(8, "Behind")),
-    ],
-    ids=["smallest-locality", "locality", "localadmin", "county", "polygon", "only-in-bbox"],
-)
-def test_city_of_a_point(source, point, expected):
-    assert source.find_cities([point]) == [expected]
-
-
-def test_point_in_no_city_is_ignored(source):
-    assert source.find_cities([(0, -100), (1, 51), (1, 31)]) == [city(7, "Triangle")]
-
-
-def test_points_in_a_city_already_found_are_not_looked_up(source):
-    # The second is in Small too, but Big was found first.
-    assert source.find_cities([(3, 3), (0.2, 0.2), (3, 2)]) == [city(1, "Big")]
-    source.areas = "/no/such/file"
-    assert source.find_cities([(3, 3)]) == []
-
-
 def test_places_are_those_inside_the_polygon(source):
-    [triangle] = source.find_cities([(1, 31)])
-    assert source.load_places(triangle) == 2
-    first, second = sorted(source.read_places(), key=lambda place: place["id"])
+    with source.load_places(TRIANGLE) as loaded:
+        assert loaded.count == 2
+        first, second = sorted(loaded.read(), key=lambda place: place["id"])
     assert first == {
         "id": "00000000-0000-0000-0000-000000000001", "latitude": 0.5, "longitude": 30.5,
         "name": "Cafe", "basic_category": "cafe", "category": "coffee_shop",
@@ -97,11 +55,11 @@ def test_places_are_those_inside_the_polygon(source):
     }
 
 
-def test_loading_a_city_replaces_the_last_one(source):
-    triangle, small = source.find_cities([(1, 31), (0.2, 0.2)])
-    assert source.load_places(triangle) == 2
-    assert source.load_places(small) == 0
-    assert list(source.read_places()) == []
+def test_each_box_has_its_own_places(source):
+    boxes = [TRIANGLE, box(39, -1, 41, 1), box(0, 0, 1, 1)]
+    loaded = [source.load_places(area) for area in boxes]
+    assert [places.count for places in loaded] == [2, 1, 0]
+    assert [len(list(places.read())) for places in loaded] == [2, 1, 0]
 
 
 def test_latest_release():

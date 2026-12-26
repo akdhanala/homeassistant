@@ -5,17 +5,8 @@ import json
 from app.places.overture import Overture
 
 
-def polygon(*points) -> str:
-    return "POLYGON((" + ", ".join(f"{x} {y}" for x, y in [*points, points[0]]) + "))"
-
-
-def square(x, y, size) -> str:
-    return polygon((x, y), (x + size, y), (x + size, y + size), (x, y + size))
-
-
 class OvertureFiles:
-    """A release folder like Overture's, with only the columns we read. A
-    division's ID is `number` in the last digits; its area's ID is different."""
+    """A release folder like Overture's, with only the columns we read."""
 
     def __init__(self, root):
         self.root = root
@@ -34,20 +25,6 @@ class OvertureFiles:
                 ) TO '{folder}/part-0.parquet' (FORMAT parquet)
                 """
             )
-
-    def write_areas(self, *areas):
-        """Each area is (number, name, subtype, WKT), and optionally a class."""
-        self._write(
-            "divisions", "division_area",
-            [
-                {
-                    "id": f"area-{i}", "division_id": f"00000000-0000-0000-0000-{number:012}",
-                    "names": {"primary": name}, "subtype": subtype, "geometry": wkt,
-                    "class": rest[0] if rest else "land",
-                }
-                for i, (number, name, subtype, wkt, *rest) in enumerate(areas)
-            ],
-        )
 
     def write_places(self, *places):
         """Each place is (number, longitude, latitude), and optionally a dict
@@ -69,8 +46,6 @@ BBOX = """{
     xmax: ST_XMax(ST_GeomFromText(geometry)), ymax: ST_YMax(ST_GeomFromText(geometry))
 } AS bbox"""
 COLUMNS = {
-    "division_area": """{id: 'VARCHAR', division_id: 'VARCHAR', names: 'STRUCT("primary" VARCHAR)',
-        subtype: 'VARCHAR', class: 'VARCHAR', geometry: 'VARCHAR'}""",
     "place": """{id: 'VARCHAR', geometry: 'VARCHAR', names: 'STRUCT("primary" VARCHAR)',
         basic_category: 'VARCHAR', taxonomy: 'STRUCT("primary" VARCHAR, hierarchy VARCHAR[])',
         confidence: 'DOUBLE', operating_status: 'VARCHAR',

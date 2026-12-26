@@ -1,44 +1,46 @@
 from collections.abc import Collection, Iterable
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from sqlalchemy import column, delete, func, select, table, text, tuple_
+from shapely import Polygon
+from sqlalchemy import (
+    ColumnElement, cast, column, delete, exists, func, not_, or_, select, table, text, tuple_,
+)
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.models import Place, PlaceCity
+from app.models import Place, PlaceCluster, PolygonType
 
 
 COLUMNS = [c.name for c in Place.__table__.columns]
-# The temporary table that save_city fills.
+# The temporary table that save_cluster fills.
 NEW_PLACES = table("new_places", *(column(name) for name in COLUMNS))
 
 
+def _inside(area) -> ColumnElement[bool]:
+    """Whether a place is inside an area, given as a column or a shapely Polygon."""
+    return cast(area, PolygonType).bool_op("@>")(func.point(Place.longitude, Place.latitude))
+
+
 class PlaceRepository:
-    """The `places` table, and `place_cities`, the cities they're loaded for."""
+    """The `places` table, and `place_clusters`, the areas they're loaded for."""
 
     def __init__(self, session: Session):
         self.session = session
 
-    def releases(self) -> dict[UUID, str]:
-        """The Overture release each loaded city's places are from, by city ID."""
-        rows = self.session.execute(select(PlaceCity.id, PlaceCity.release))
-        return {city_id: release for city_id, release in rows}
+    def clusters(self) -> list[PlaceCluster]:
+        """Every loaded cluster, detached from the session."""
+        clusters = list(self.session.scalars(select(PlaceCluster).order_by(PlaceCluster.id)))
+        self.session.expunge_all()
+        return clusters
 
-    def count_outside(self, city_id: UUID) -> int:
-        """How many places are loaded for other cities."""
-        return self.session.scalar(
-            select(func.count()).select_from(Place).where(Place.city_id != city_id)
-        )
+    def count_outside(self, area: Polygon) -> int:
+        """How many of the loaded places are outside an area."""
+        return self.session.scalar(select(func.count()).select_from(Place).where(not_(_inside(area))))
 
-    def save_city(self, city_id: UUID, name: str, release: str, places: Iterable[dict]) -> None:
-        """Add or update a city and `places`, given as values for every column
-        but city_id. Places already stored but not given are kept."""
-        city = {"name": name, "release": release, "refreshed_at": func.now()}
-        self.session.execute(
-            insert(PlaceCity)
-            .values(id=city_id, **city)
-            .on_conflict_do_update(index_elements=[PlaceCity.id], set_=city)
-        )
+    def save_cluster(self, area: Polygon, release: str, places: Iterable[dict]) -> None:
+        """Add a cluster, and add or update `places`, given as values by column.
+        Places already stored but not given are kept."""
+        self.session.execute(insert(PlaceCluster).values(id=uuid4(), area=area, release=release))
         self.session.execute(text("CREATE TEMP TABLE new_places (LIKE places) ON COMMIT DROP"))
         # COPY, because there can be hundreds of thousands. SQLAlchemy has no
         # API for it, so use psycopg's connection, in the same transaction.
@@ -48,8 +50,7 @@ class PlaceRepository:
             cursor.copy(f"COPY new_places ({', '.join(COLUMNS)}) FROM STDIN") as copy,
         ):
             for place in places:
-                row = {**place, "city_id": city_id}
-                copy.write_row([row[name] for name in COLUMNS])
+                copy.write_row([place[name] for name in COLUMNS])
         # In ID order, so that two runs at once can't deadlock.
         stmt = insert(Place).from_select(COLUMNS, select(NEW_PLACES).order_by(NEW_PLACES.c.id))
         self.session.execute(
@@ -61,9 +62,16 @@ class PlaceRepository:
             )
         )
 
-    def delete_cities_except(self, city_ids: Collection[UUID]) -> int:
-        """Delete all other cities and their places. Returns how many cities."""
-        self.session.execute(delete(Place).where(Place.city_id.not_in(city_ids)))
-        return self.session.execute(
-            delete(PlaceCity).where(PlaceCity.id.not_in(city_ids))
-        ).rowcount
+    def clean_up(self, retired: Collection[UUID], missing: Collection[Polygon]) -> None:
+        """Delete the `retired` clusters, then the places in no cluster's area.
+
+        `missing` are areas that should have been loaded but weren't. Places in
+        those stay.
+        """
+        self.session.execute(delete(PlaceCluster).where(PlaceCluster.id.in_(retired)))
+        wanted = or_(
+            exists().where(_inside(PlaceCluster.area)), *(_inside(area) for area in missing)
+        )
+        self.session.execute(
+            delete(Place).where(not_(wanted)).execution_options(synchronize_session=False)
+        )

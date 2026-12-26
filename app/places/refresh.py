@@ -1,7 +1,7 @@
-"""Load places from Overture Maps for the cities the phones were in recently, and
-delete those of other cities.
+"""Load places from Overture Maps around the phones' recent locations, and delete
+those anywhere else.
 
-Log counts, not city names or errors' messages, which could show where we've been.
+Log counts, not coordinates or errors' messages, which could show where we've been.
 """
 
 import logging
@@ -9,10 +9,12 @@ import os
 import time
 import traceback
 
+from shapely import Polygon
 from sqlalchemy.orm import Session
 
 from app import db
-from app.places.overture import City, Overture, latest_release
+from app.places.clusters import plan_areas
+from app.places.overture import Overture, latest_release
 from app.repositories.locations import LocationRepository
 from app.repositories.places import PlaceRepository
 
@@ -22,13 +24,13 @@ log = logging.getLogger(__name__)
 DEFAULT_LOOKBACK_DAYS = 30
 # About 400 MB, of the 1 GB that Neon's free plan allows.
 MAX_PLACES = 1_000_000
-# No city is started after this long. Leaves room to finish the last one before
+# No cluster is started after this long. Leaves room to finish the last one before
 # Vercel's 300-second limit.
 BUDGET_SECONDS = 240.0
 
 
 class TooManyPlaces(Exception):
-    """Loading a city would take the table over MAX_PLACES."""
+    """Loading a cluster would take the table over MAX_PLACES."""
 
 
 def lookback_days() -> int:
@@ -52,47 +54,52 @@ def _describe(error: Exception) -> str:
     return f"{type(error).__name__}\n{frames}"
 
 
-def refresh_city(session: Session, overture: Overture, city: City) -> int:
-    """Load a city's places and save them, all or nothing. Returns how many."""
-    count = overture.load_places(city)
+def refresh_cluster(session: Session, overture: Overture, area: Polygon) -> int:
+    """Load an area's places and save them, all or nothing. Returns how many."""
     places = PlaceRepository(session)
-    with session.begin():
-        if places.count_outside(city.id) + count > MAX_PLACES:
+    with overture.load_places(area) as loaded, session.begin():
+        if places.count_outside(area) + loaded.count > MAX_PLACES:
             raise TooManyPlaces
-        places.save_city(city.id, city.name, overture.release, overture.read_places())
-    return count
+        places.save_cluster(area, overture.release, loaded.read())
+        return loaded.count
 
 
 def refresh(session: Session, overture: Overture, days: int, deadline: float) -> bool:
-    """Refresh the cities of the last `days` days that aren't already loaded from
-    this release, then delete the others.
+    """Load the places around the last `days` days' locations that aren't already
+    loaded from this release, then delete the others.
 
-    Returns False if any city failed or time ran out. The next run picks up
+    Returns False if any cluster failed or time ran out. The next run picks up
     those that are left. Raises, having changed nothing, if it can't tell which
-    cities are recent.
+    clusters to have.
     """
     with session.begin():
         coordinates = LocationRepository(session).recent_coordinates(days)
-        releases = PlaceRepository(session).releases()
-    cities = overture.find_cities(coordinates)
-    stale = [city for city in cities if releases.get(city.id) != overture.release]
-    log.info("%d recent cities, %d to load", len(cities), len(stale))
-    ok = True
-    for number, city in enumerate(stale, 1):
+        stored = PlaceRepository(session).clusters()
+    areas = plan_areas(coordinates, {c.id: c.area for c in stored if c.release == overture.release})
+    old = {c.id: c.area for c in stored if c.id not in areas.kept}
+    new = areas.new
+    log.info("%d recent clusters, %d to load", len(areas.kept) + len(new), len(new))
+
+    missing = list(new)
+    # One at a time, because each download at once would take hundreds of MB more, and
+    # Vercel gives the app 2 GB.
+    for number, area in enumerate(new, 1):
         if time.monotonic() >= deadline:
-            log.error("Places refresh ran out of time at city %d of %d", number, len(stale))
-            ok = False
+            log.error("Places refresh ran out of time at cluster %d of %d", number, len(new))
             break
         try:
-            count = refresh_city(session, overture, city)
-            log.info("Loaded %d places for city %d of %d", count, number, len(stale))
+            count = refresh_cluster(session, overture, area)
+            log.info("Loaded %d places for cluster %d of %d", count, number, len(new))
+            missing.remove(area)
         except Exception as e:
-            log.error("Loading city %d of %d failed: %s", number, len(stale), _describe(e))
-            ok = False
+            log.error("Loading cluster %d of %d failed: %s", number, len(new), _describe(e))
+
+    # Keep what an area that failed would have replaced.
+    retired = [i for i, area in old.items() if not any(area.intersects(m) for m in missing)]
     with session.begin():
-        deleted = PlaceRepository(session).delete_cities_except([city.id for city in cities])
-    log.info("Deleted %d cities", deleted)
-    return ok
+        PlaceRepository(session).clean_up(retired, missing)
+    log.info("Deleted %d clusters", len(retired))
+    return not missing
 
 
 def refresh_all() -> bool:

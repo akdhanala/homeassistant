@@ -3,6 +3,8 @@
 from uuid import UUID
 
 import pytest
+from shapely import box
+from shapely.affinity import rotate
 from sqlalchemy.orm import Session
 
 from app.db import make_engine
@@ -12,25 +14,26 @@ from app.repositories.places import COLUMNS, PlaceRepository
 
 pytestmark = pytest.mark.e2e
 
-OAKLAND, PARIS = UUID(int=1), UUID(int=2)
+# Places are at longitude -2.5, latitude 1.5 unless they say otherwise.
+BOX = rotate(box(-3, 1, -2, 2), 30)
+EAST = box(10, 0, 20, 10)
 
 
 @pytest.fixture
 def session(db, database_url):
-    db.execute("TRUNCATE places, place_cities")
+    db.execute("TRUNCATE places, place_clusters")
     with Session(make_engine(database_url)) as session:
         yield session
 
 
 def place(number, **values):
     row = dict.fromkeys(COLUMNS) | {"id": UUID(int=number), "latitude": 1.5, "longitude": -2.5}
-    del row["city_id"]
     return row | values
 
 
-def save(session, city_id, release, *places):
+def save(session, release, *places, area=BOX):
     with session.begin():
-        PlaceRepository(session).save_city(city_id, "City", release, places)
+        PlaceRepository(session).save_cluster(area, release, places)
 
 
 def test_every_column_is_stored_then_updated(session, db):
@@ -41,36 +44,47 @@ def test_every_column_is_stored_then_updated(session, db):
         postcode="94601", country="US", websites=["https://example.com"], phones=[],
     )
     for release, row in (("r1", place(1)), ("r2", new)):
-        save(session, OAKLAND, release, row)
+        save(session, release, row)
         stored = db.execute(f"SELECT {', '.join(row)} FROM places").fetchall()
         assert [dict(zip(row, values)) for values in stored] == [row]
-        assert db.execute("SELECT id, name, release FROM place_cities").fetchall() == [
-            (OAKLAND, "City", release)
-        ]
+        with session.begin():
+            cluster = {c.release: c.area for c in PlaceRepository(session).clusters()}
+        assert cluster[release] == BOX
 
 
 def test_only_changed_places_are_rewritten_and_missing_ones_stay(session, db):
-    save(session, OAKLAND, "r1", place(1), place(2), place(3))
+    save(session, "r1", place(1), place(2), place(3))
     versions = "SELECT id, xmin::text FROM places ORDER BY id"
     before = dict(db.execute(versions).fetchall())
-    save(session, OAKLAND, "r2", place(1), place(2, name="New"))
+    save(session, "r2", place(1), place(2, name="New"))
     after = dict(db.execute(versions).fetchall())
     assert before.keys() == after.keys()
     assert {i.int for i in after if after[i] != before[i]} == {2}
 
 
-def test_deleting_other_cities(session, db):
-    save(session, OAKLAND, "r1", place(1), place(2))
-    save(session, PARIS, "r2", place(3))
+def test_count_outside_a_box(session):
+    save(session, "r1", place(1), place(2), place(3, longitude=15))
     with session.begin():
-        repository = PlaceRepository(session)
-        assert repository.releases() == {OAKLAND: "r1", PARIS: "r2"}
-        assert repository.count_outside(PARIS) == 2
-        assert repository.delete_cities_except([PARIS]) == 1
-    assert db.execute("SELECT city_id FROM places").fetchall() == [(PARIS,)]
-    with session.begin():
-        assert PlaceRepository(session).delete_cities_except([]) == 1
-    assert db.execute("SELECT count(*) FROM places").fetchone() == (0,)
+        assert PlaceRepository(session).count_outside(BOX) == 1
+        assert PlaceRepository(session).count_outside(EAST) == 2
+
+
+def test_clean_up_keeps_only_places_in_a_remaining_or_missing_area(session, db):
+    save(session, "r1", place(1), place(2, longitude=15), place(3, longitude=50))
+    save(session, "r2", area=EAST)
+
+    def clean_up(retired, missing):
+        with session.begin():
+            repository = PlaceRepository(session)
+            repository.clean_up([c.id for c in repository.clusters() if c.release in retired], missing)
+        ids = db.execute("SELECT id FROM places ORDER BY id").fetchall()
+        releases = db.execute("SELECT release FROM place_clusters ORDER BY release").fetchall()
+        return [i.int for (i,) in ids], [release for (release,) in releases]
+
+    assert clean_up([], [box(49, 0, 51, 2)]) == ([1, 2, 3], ["r1", "r2"])
+    assert clean_up([], []) == ([1, 2], ["r1", "r2"])
+    assert clean_up(["r1"], []) == ([2], ["r2"])
+    assert clean_up(["r2"], []) == ([], [])
 
 
 def test_recent_coordinates(session, db):
