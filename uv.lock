@@ -590,7 +590,6 @@ dependencies = [
     { name = "plaid-python" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pyjwt", extra = ["crypto"] },
-    { name = "scikit-learn" },
     { name = "shapely" },
     { name = "sqlalchemy" },
     { name = "uvicorn" },
@@ -606,6 +605,7 @@ dev = [
     { name = "matplotlib" },
     { name = "pytest" },
     { name = "python-dotenv" },
+    { name = "scikit-learn" },
     { name = "testcontainers" },
 ]
 
@@ -618,7 +618,6 @@ requires-dist = [
     { name = "plaid-python", specifier = ">=49,<50" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.10" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.15.1" },
-    { name = "scikit-learn", specifier = ">=1.10.0" },
     { name = "shapely", specifier = ">=2.2.0" },
     { name = "sqlalchemy", specifier = ">=2.1.10" },
     { name = "uvicorn", specifier = ">=0.54.0" },
@@ -634,6 +633,7 @@ dev = [
     { name = "matplotlib", specifier = ">=3.11.2" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "python-dotenv", specifier = ">=1.2.4" },
+    { name = "scikit-learn", specifier = ">=1.10.0" },
     { name = "testcontainers", extras = ["postgres"], specifier = ">=4.15.0" },
 ]
 

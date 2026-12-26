@@ -16,7 +16,6 @@ from shapely.affinity import rotate, scale
 EARTH_RADIUS_M = 6_371_000
 METERS_PER_DEGREE = np.pi * EARTH_RADIUS_M / 180
 EPS_M = 2500  # how close two points must be to count as neighbors
-MIN_SAMPLES = 1  # how many points within EPS_M (itself included) start a cluster
 PADDING_M = 500  # space between a cluster's outermost points and its box
 
 
@@ -29,21 +28,34 @@ class Areas:
 
 
 def group(points: np.ndarray) -> list[np.ndarray]:
-    """Split (longitude, latitude) rows into clusters."""
-    # Here because it takes a while to import, which would slow every cold start.
-    from sklearn.cluster import DBSCAN
+    """Split (longitude, latitude) rows into clusters: points within EPS_M of each
+    other, directly or through other points, are together.
 
-    if not len(points):
-        return []
-    # Haversine distances take (latitude, longitude) in radians, so meters become radians too.
-    labels = DBSCAN(
-        eps=EPS_M / EARTH_RADIUS_M,
-        min_samples=MIN_SAMPLES,
-        metric="haversine",
-        algorithm="ball_tree",
-    ).fit_predict(np.radians(points[:, ::-1]))
-    # DBSCAN labels the points that belong to no cluster -1.
-    return [points[labels == label] for label in np.unique(labels) if label != -1]
+    The same as scikit-learn's DBSCAN with min_samples=1. scikit-learn itself, with
+    SciPy, made the app so big that Vercel installed its packages at each cold start.
+    """
+    longitude, latitude = np.radians(points).T
+    left = np.ones(len(points), bool)  # those not in a cluster yet
+    clusters = []
+    while left.any():
+        frontier = [int(np.argmax(left))]
+        left[frontier] = False
+        members = []
+        while frontier:
+            i = frontier.pop()
+            members.append(i)
+            # The haversine distance from this point to every point.
+            h = (
+                np.sin((latitude - latitude[i]) / 2) ** 2
+                + np.cos(latitude) * np.cos(latitude[i])
+                * np.sin((longitude - longitude[i]) / 2) ** 2
+            )
+            meters = 2 * EARTH_RADIUS_M * np.arcsin(np.sqrt(np.minimum(h, 1)))
+            near = np.flatnonzero(left & (meters <= EPS_M))
+            left[near] = False
+            frontier.extend(near.tolist())
+        clusters.append(points[np.sort(members)])
+    return clusters
 
 
 def smallest_box(points: np.ndarray) -> Polygon:

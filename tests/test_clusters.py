@@ -8,8 +8,10 @@ import numpy as np
 import pytest
 from shapely import Point, box
 from shapely.affinity import scale
+from sklearn.cluster import DBSCAN
 
-from app.places.clusters import METERS_PER_DEGREE, plan_areas, smallest_box
+from app.places.clusters import EARTH_RADIUS_M, EPS_M, METERS_PER_DEGREE
+from app.places.clusters import group, plan_areas, smallest_box
 
 
 KM = 1000 / METERS_PER_DEGREE  # in degrees
@@ -33,6 +35,18 @@ def size_km(area, latitude=0.0):
 def test_no_points_have_no_boxes():
     boxes = plan_areas([], {A: box(0, 0, 1, 1)})
     assert (boxes.kept, boxes.new) == (set(), [])
+
+
+@pytest.mark.parametrize("seed", range(50))
+def test_clusters_are_the_same_as_dbscans(seed):
+    rng = np.random.default_rng(seed)
+    corner = rng.uniform([-170, -65], [170, 65])
+    points = corner + rng.uniform(0, rng.uniform(0.01, 1.5), (rng.integers(1, 400), 2))
+    labels = DBSCAN(
+        eps=EPS_M / EARTH_RADIUS_M, min_samples=1, metric="haversine", algorithm="ball_tree"
+    ).fit_predict(np.radians(points[:, ::-1]))
+    expected = [points[labels == label].tolist() for label in np.unique(labels)]
+    assert sorted(cluster.tolist() for cluster in group(points)) == sorted(expected)
 
 
 def test_points_within_reach_of_each_other_share_a_box():
