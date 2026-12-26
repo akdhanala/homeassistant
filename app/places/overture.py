@@ -1,4 +1,4 @@
-"""Read cities and places from Overture Maps' public Parquet files with DuckDB.
+"""Read places from Overture Maps' public Parquet files with DuckDB.
 
 DuckDB runs inside the app and downloads only the parts of the files it needs.
 Pass coordinates as query parameters, never in the SQL, so that they can't end up
@@ -9,12 +9,11 @@ import json
 import re
 import tempfile
 import urllib.request
-from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from collections.abc import Iterator
 from pathlib import Path
-from uuid import UUID
 
 import duckdb
+from shapely import Polygon
 
 
 CATALOG_URL = "https://stac.overturemaps.org/catalog.json"
@@ -24,34 +23,10 @@ BUCKET = "s3://overturemaps-us-west-2/release"
 SCRATCH = Path(tempfile.gettempdir()) / "homeassistant-duckdb"
 BATCH = 10_000
 
-# The areas whose bounding box contains a point, likeliest city first. Overture has
-# no "city": `locality` is closest, but San Francisco, for one, is only a county.
-CANDIDATES = """
-SELECT id, bbox.xmin, bbox.ymin, filename
-FROM read_parquet($areas, filename = true)
-WHERE class = 'land' AND subtype IN ('locality', 'localadmin', 'county')
-    AND bbox.xmin <= $longitude AND bbox.xmax >= $longitude
-    AND bbox.ymin <= $latitude AND bbox.ymax >= $latitude
-ORDER BY
-    CASE subtype WHEN 'locality' THEN 1 WHEN 'localadmin' THEN 2 ELSE 3 END,
-    (bbox.xmax - bbox.xmin) * (bbox.ymax - bbox.ymin), id
-"""
-
-# The ID alone would find the area. The bbox lets DuckDB skip most of the file.
-ADD_CITY_IF_IT_CONTAINS = """
-INSERT INTO cities
-SELECT division_id, names.primary, geometry
-FROM read_parquet($file)
-WHERE id = $id
-    AND bbox.xmin BETWEEN $xmin - 0.0001 AND $xmin + 0.0001
-    AND bbox.ymin BETWEEN $ymin - 0.0001 AND $ymin + 0.0001
-    AND ST_Contains(geometry, ST_Point($longitude, $latitude))
-RETURNING id, name
-"""
-
-# Named after the columns of our places table.
+# Named after the columns of our places table. The bbox lets DuckDB skip most of the
+# files.
 LOAD_PLACES = """
-CREATE OR REPLACE TEMP TABLE city_places AS
+CREATE TEMP TABLE box_places AS
 SELECT
     id, ST_Y(geometry) AS latitude, ST_X(geometry) AS longitude,
     names.primary AS name, basic_category,
@@ -65,14 +40,30 @@ SELECT
 FROM read_parquet($places)
 WHERE bbox.xmin <= $xmax AND bbox.xmax >= $xmin
     AND bbox.ymin <= $ymax AND bbox.ymax >= $ymin
-    AND ST_Contains((SELECT polygon FROM cities WHERE id = $city), geometry)
+    AND ST_Contains(ST_GeomFromWKB($box), geometry)
 """
 
 
-@dataclass(frozen=True)
-class City:
-    id: UUID
-    name: str
+class LoadedPlaces:
+    """The downloaded places inside a box. Close it to free the space they take."""
+
+    def __init__(self, db: duckdb.DuckDBPyConnection):
+        self.db = db
+        self.count = db.execute("SELECT count(*) FROM box_places").fetchone()[0]
+
+    def __enter__(self) -> "LoadedPlaces":
+        return self
+
+    def __exit__(self, *_) -> None:
+        self.db.close()
+
+    def read(self) -> Iterator[dict]:
+        """The places, as values by column of our places table."""
+        result = self.db.execute("SELECT * FROM box_places")
+        columns = [column[0] for column in result.description]
+        while rows := result.fetchmany(BATCH):
+            for row in rows:
+                yield dict(zip(columns, row))
 
 
 def latest_release() -> str:
@@ -91,7 +82,6 @@ class Overture:
     def __init__(self, release: str, root: str | None = None):
         self.release = release
         root = root or f"{BUCKET}/{release}"
-        self.areas = f"{root}/theme=divisions/type=division_area/*"
         self.places = f"{root}/theme=places/type=place/*"
         SCRATCH.mkdir(exist_ok=True)
         self.db = duckdb.connect(
@@ -112,7 +102,6 @@ class Overture:
             self.db.execute(f"LOAD {extension}")
         # The bucket is public. Without this, DuckDB would look for it in us-east-1.
         self.db.execute("CREATE SECRET (TYPE s3, PROVIDER config, REGION 'us-west-2')")
-        self.db.execute("CREATE TEMP TABLE cities (id UUID, name VARCHAR, polygon GEOMETRY)")
 
     def __enter__(self) -> "Overture":
         return self
@@ -120,52 +109,15 @@ class Overture:
     def __exit__(self, *_) -> None:
         self.db.close()
 
-    def find_cities(self, coordinates: Iterable[tuple[float, float]]) -> list[City]:
-        """The cities containing these (latitude, longitude) points. Points that
-        aren't in any, such as at sea, are ignored."""
-        found = (self._find_city(latitude, longitude) for latitude, longitude in coordinates)
-        return [city for city in found if city]
-
-    def _find_city(self, latitude: float, longitude: float) -> City | None:
-        """The city containing a point, unless it's in one already found."""
-        point = {"latitude": latitude, "longitude": longitude}
-        if self.db.execute(
-            "SELECT 1 FROM cities WHERE ST_Contains(polygon, ST_Point($longitude, $latitude)) LIMIT 1",
-            point,
-        ).fetchone():
-            return None
-        candidates = self.db.execute(CANDIDATES, {"areas": self.areas, **point}).fetchall()
-        for area_id, xmin, ymin, file in candidates:
-            row = self.db.execute(
-                ADD_CITY_IF_IT_CONTAINS,
-                {"file": file, "id": area_id, "xmin": xmin, "ymin": ymin, **point},
-            ).fetchone()
-            if row:
-                return City(*row)
-        return None
-
-    def load_places(self, city: City) -> int:
-        """Download the places inside a city that find_cities returned, ready for
-        `read_places`. Returns how many there are."""
-        bounds = self.db.execute(
-            "SELECT ST_XMin(polygon), ST_XMax(polygon), ST_YMin(polygon), ST_YMax(polygon)"
-            " FROM cities WHERE id = ?",
-            [city.id],
-        ).fetchone()
-        self.db.execute(
-            LOAD_PLACES,
-            {
-                "places": self.places,
-                "city": city.id,
-                **dict(zip(("xmin", "xmax", "ymin", "ymax"), bounds)),
-            },
-        )
-        return self.db.execute("SELECT count(*) FROM city_places").fetchone()[0]
-
-    def read_places(self) -> Iterator[dict]:
-        """The places last loaded, as values by column of our places table."""
-        result = self.db.execute("SELECT * FROM city_places")
-        columns = [column[0] for column in result.description]
-        while rows := result.fetchmany(BATCH):
-            for row in rows:
-                yield dict(zip(columns, row))
+    def load_places(self, box: Polygon) -> LoadedPlaces:
+        """Download the places inside a box of (longitude, latitude) points. Several
+        threads can do this at once."""
+        # A cursor is a connection of its own, with its own temporary tables.
+        db = self.db.cursor()
+        try:
+            bounds = dict(zip(("xmin", "ymin", "xmax", "ymax"), box.bounds))
+            db.execute(LOAD_PLACES, {"places": self.places, "box": box.wkb, **bounds})
+            return LoadedPlaces(db)
+        except BaseException:
+            db.close()
+            raise
