@@ -16,13 +16,13 @@ COLUMNS = [c.name for c in Place.__table__.columns]
 NEW_PLACES = table("new_places", *(column(name) for name in COLUMNS))
 
 
-def _inside(box) -> ColumnElement[bool]:
-    """Whether a place is inside a box, given as a column or a shapely Polygon."""
-    return cast(box, PolygonType).bool_op("@>")(func.point(Place.longitude, Place.latitude))
+def _inside(area) -> ColumnElement[bool]:
+    """Whether a place is inside an area, given as a column or a shapely Polygon."""
+    return cast(area, PolygonType).bool_op("@>")(func.point(Place.longitude, Place.latitude))
 
 
 class PlaceRepository:
-    """The `places` table, and `place_clusters`, the boxes they're loaded for."""
+    """The `places` table, and `place_clusters`, the areas they're loaded for."""
 
     def __init__(self, session: Session):
         self.session = session
@@ -33,17 +33,17 @@ class PlaceRepository:
         self.session.expunge_all()
         return clusters
 
-    def count_outside(self, box: Polygon) -> int:
-        """How many of the loaded places are outside a box."""
-        return self.session.scalar(select(func.count()).select_from(Place).where(not_(_inside(box))))
+    def count_outside(self, area: Polygon) -> int:
+        """How many of the loaded places are outside an area."""
+        return self.session.scalar(select(func.count()).select_from(Place).where(not_(_inside(area))))
 
     def save_cluster(
-        self, cluster_id: UUID, box: Polygon, release: str, places: Iterable[dict]
+        self, cluster_id: UUID, area: Polygon, release: str, places: Iterable[dict]
     ) -> None:
         """Add or update a cluster and `places`, given as values for every column
         but cluster_id. Places already stored but not given are kept, even outside
-        the box, until `clean_up`."""
-        cluster = {"box": box, "release": release, "refreshed_at": func.now()}
+        the area, until `clean_up`."""
+        cluster = {"area": area, "release": release, "refreshed_at": func.now()}
         self.session.execute(
             insert(PlaceCluster)
             .values(id=cluster_id, **cluster)
@@ -73,22 +73,22 @@ class PlaceRepository:
 
     def clean_up(self, retired: Collection[UUID], missing: Collection[Polygon]) -> None:
         """Delete the `retired` clusters, and the places that are no longer in their
-        own cluster's box, unless they can move to another cluster.
+        own cluster's area, unless they can move to another cluster.
 
-        `missing` are boxes that should have been loaded but weren't. Places in
+        `missing` are areas that should have been loaded but weren't. Places in
         those stay, except the retired clusters'.
         """
         own = aliased(PlaceCluster)
-        own_box = select(own.box).where(own.id == Place.cluster_id).correlate(Place).scalar_subquery()
+        own_area = select(own.area).where(own.id == Place.cluster_id).correlate(Place).scalar_subquery()
         is_retired = Place.cluster_id.in_(retired)
-        misplaced = or_(is_retired, not_(_inside(own_box)))
+        misplaced = or_(is_retired, not_(_inside(own_area)))
         self.session.execute(
             update(Place)
-            .where(misplaced, PlaceCluster.id.not_in(retired), _inside(PlaceCluster.box))
+            .where(misplaced, PlaceCluster.id.not_in(retired), _inside(PlaceCluster.area))
             .values(cluster_id=PlaceCluster.id)
             .execution_options(synchronize_session=False)
         )
-        in_missing = or_(False, *(_inside(box) for box in missing))
+        in_missing = or_(False, *(_inside(area) for area in missing))
         self.session.execute(
             delete(Place)
             .where(misplaced, or_(is_retired, not_(in_missing)))

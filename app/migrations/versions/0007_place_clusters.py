@@ -37,12 +37,12 @@ def upgrade() -> None:
     op.execute("TRUNCATE places")
     op.drop_column("places", "city_id")
     op.drop_table("place_cities")
-    _create_owner("place_clusters", sa.Column("box", PolygonType, nullable=False))
+    _create_owner("place_clusters", sa.Column("area", PolygonType, nullable=False))
     op.add_column(
         "places",
         sa.Column("cluster_id", sa.Uuid, sa.ForeignKey("place_clusters.id"), nullable=False),
     )
-    # A box can be centered on a single fix, so these leave out the box and
+    # An area can be centered on a single fix, so these leave out the area and
     # anything about a place that shows where it is.
     op.execute(
         "CREATE VIEW claude.place_clusters AS"

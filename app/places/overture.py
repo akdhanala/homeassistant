@@ -26,7 +26,7 @@ BATCH = 10_000
 # Named after the columns of our places table. The bbox lets DuckDB skip most of the
 # files.
 LOAD_PLACES = """
-CREATE TEMP TABLE box_places AS
+CREATE TEMP TABLE area_places AS
 SELECT
     id, ST_Y(geometry) AS latitude, ST_X(geometry) AS longitude,
     names.primary AS name, basic_category,
@@ -40,16 +40,16 @@ SELECT
 FROM read_parquet($places)
 WHERE bbox.xmin <= $xmax AND bbox.xmax >= $xmin
     AND bbox.ymin <= $ymax AND bbox.ymax >= $ymin
-    AND ST_Contains(ST_GeomFromWKB($box), geometry)
+    AND ST_Contains(ST_GeomFromWKB($area), geometry)
 """
 
 
 class LoadedPlaces:
-    """The downloaded places inside a box. Close it to free the space they take."""
+    """The downloaded places inside an area. Close it to free the space they take."""
 
     def __init__(self, db: duckdb.DuckDBPyConnection):
         self.db = db
-        self.count = db.execute("SELECT count(*) FROM box_places").fetchone()[0]
+        self.count = db.execute("SELECT count(*) FROM area_places").fetchone()[0]
 
     def __enter__(self) -> "LoadedPlaces":
         return self
@@ -59,7 +59,7 @@ class LoadedPlaces:
 
     def read(self) -> Iterator[dict]:
         """The places, as values by column of our places table."""
-        result = self.db.execute("SELECT * FROM box_places")
+        result = self.db.execute("SELECT * FROM area_places")
         columns = [column[0] for column in result.description]
         while rows := result.fetchmany(BATCH):
             for row in rows:
@@ -109,13 +109,13 @@ class Overture:
     def __exit__(self, *_) -> None:
         self.db.close()
 
-    def load_places(self, box: Polygon) -> LoadedPlaces:
-        """Download the places inside a box of (longitude, latitude) points."""
+    def load_places(self, area: Polygon) -> LoadedPlaces:
+        """Download the places inside an area of (longitude, latitude) points."""
         # A cursor is a connection of its own, with its own temporary tables.
         db = self.db.cursor()
         try:
-            bounds = dict(zip(("xmin", "ymin", "xmax", "ymax"), box.bounds))
-            db.execute(LOAD_PLACES, {"places": self.places, "box": box.wkb, **bounds})
+            bounds = dict(zip(("xmin", "ymin", "xmax", "ymax"), area.bounds))
+            db.execute(LOAD_PLACES, {"places": self.places, "area": area.wkb, **bounds})
             return LoadedPlaces(db)
         except BaseException:
             db.close()

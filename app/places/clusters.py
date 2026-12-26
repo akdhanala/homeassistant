@@ -1,16 +1,15 @@
 """Group recent locations into clusters, and draw a box around each one.
 
-Boxes are shapely polygons in degrees, with points as (longitude, latitude).
-One that would cross the 180th meridian isn't supported.
+Boxes, and the areas they combine into, are shapely polygons in degrees, with
+points as (longitude, latitude). One that would cross the 180th meridian isn't supported.
 """
 
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
-from itertools import combinations
 from uuid import UUID
 
 import numpy as np
-from shapely import LineString, MultiPoint, Polygon, box, contains_xy
+from shapely import LineString, MultiPoint, Polygon, box, contains_xy, get_parts, union_all
 from shapely.affinity import rotate, scale
 
 
@@ -22,10 +21,10 @@ PADDING_M = 500  # space between a cluster's outermost points and its box
 
 
 @dataclass(frozen=True)
-class Boxes:
-    """The boxes to have, none of which overlap."""
+class Areas:
+    """The areas to have, none of which overlap. Each is a box, or several combined."""
 
-    kept: set[UUID]  # stored boxes that are still right
+    kept: set[UUID]  # stored areas that are still right
     new: list[Polygon]
 
 
@@ -69,29 +68,35 @@ def smallest_box(points: np.ndarray) -> Polygon:
     return Polygon(np.array(in_degrees.exterior.coords) + middle)
 
 
-def plan_boxes(
-    coordinates: Collection[tuple[float, float]], stored: Mapping[UUID, Polygon]
-) -> Boxes:
-    """Boxes around the clusters of these (latitude, longitude) points. A stored
-    box is kept if it holds a whole cluster, even if it's now larger than needed."""
+def combine(areas: Collection[Polygon]) -> list[Polygon]:
+    """Join areas that overlap, so that the results don't. Holes are filled, because
+    Postgres's polygons can't have any."""
+    filled = [Polygon(area.exterior) for area in get_parts(union_all(areas))]
+    # Again, as a filled hole may have had another area in it.
+    return list(get_parts(union_all(filled)))
 
-    def fit(points: np.ndarray) -> tuple[np.ndarray, Polygon, UUID | None]:
+
+def plan_areas(
+    coordinates: Collection[tuple[float, float]], stored: Mapping[UUID, Polygon]
+) -> Areas:
+    """Areas around the clusters of these (latitude, longitude) points. A stored
+    area is kept if it holds a whole cluster, even if it's now larger than needed."""
+    kept, boxes = {}, []
+    for points in group(np.array(coordinates, float).reshape(-1, 2)[:, ::-1]):
         for cluster_id, area in stored.items():
             if contains_xy(area, points).all():
-                return points, area, cluster_id
-        return points, smallest_box(points), None
+                kept[cluster_id] = area
+                break
+        else:
+            boxes.append(smallest_box(points))
 
-    clusters = [fit(points) for points in group(np.array(coordinates, float).reshape(-1, 2)[:, ::-1])]
-    # Clusters can be far enough apart while their boxes overlap. Merging two can
-    # make a box that overlaps a third, so start again after each merge.
-    while pair := next(
-        ((a, b) for a, b in combinations(range(len(clusters)), 2)
-         if clusters[a][1].intersects(clusters[b][1])),
-        None,
-    ):
-        second, first = clusters.pop(pair[1]), clusters.pop(pair[0])
-        clusters.append(fit(np.concatenate([first[0], second[0]])))
-    return Boxes(
-        kept={cluster_id for *_, cluster_id in clusters if cluster_id},
-        new=[area for _, area, cluster_id in clusters if not cluster_id],
-    )
+    # Clusters can be far enough apart while their boxes overlap.
+    plan = Areas(kept=set(), new=[])
+    for area in combine([*kept.values(), *boxes]):
+        inside = [i for i, part in kept.items() if area.contains(part.representative_point())]
+        new = any(area.contains(box.representative_point()) for box in boxes)
+        if len(inside) == 1 and not new:
+            plan.kept.update(inside)
+        else:
+            plan.new.append(area)
+    return plan

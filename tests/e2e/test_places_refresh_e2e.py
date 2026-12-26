@@ -180,7 +180,7 @@ def test_interrupted_save_leaves_the_old_places(db, run):
 def test_failed_planning_deletes_nothing(db, run):
     visit(db, EAST, days_ago=20)
     assert run()
-    with patch.object(places_refresh, "plan_boxes", side_effect=OSError), pytest.raises(OSError):
+    with patch.object(places_refresh, "plan_areas", side_effect=OSError), pytest.raises(OSError):
         run(days=15)
     assert places(db) == [1, 2]
 

@@ -51,7 +51,7 @@ def test_every_column_is_stored_then_updated(session, db):
         assert [dict(zip(row, values)) for values in stored] == [row]
         with session.begin():
             [cluster] = PlaceRepository(session).clusters()
-        assert (cluster.id, cluster.box, cluster.release) == (A, BOX, release)
+        assert (cluster.id, cluster.area, cluster.release) == (A, BOX, release)
 
 
 def test_only_changed_places_are_rewritten_and_missing_ones_stay(session, db):

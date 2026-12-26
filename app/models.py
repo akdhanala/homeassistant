@@ -160,13 +160,13 @@ class CreditCardReport(Base):
 
 class PlaceCluster(Base):
     """The areas whose places are loaded: a box around each cluster of the phones'
-    recent locations (see app/places/clusters.py)."""
+    recent locations, or several that overlap (see app/places/clusters.py)."""
 
     __tablename__ = "place_clusters"
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
-    # Corners are (longitude, latitude). The box can be at any angle.
-    box: Mapped[Polygon]
+    # Corners are (longitude, latitude).
+    area: Mapped[Polygon]
     # The Overture release its places were last loaded from, such as "2026-12-16.0".
     release: Mapped[str]
     refreshed_at: Mapped[dt.datetime] = mapped_column(server_default=func.now())
@@ -174,9 +174,9 @@ class PlaceCluster(Base):
 
 class Place(Base):
     """Places, such as shops and restaurants, from Overture Maps, inside the
-    boxes in place_clusters.
+    areas in place_clusters.
 
-    One that Overture drops stays, but a box's places are all deleted once no
+    One that Overture drops stays, but an area's places are all deleted once no
     phone has been there recently. So copy what you need from a place instead of
     pointing a foreign key at it.
 
