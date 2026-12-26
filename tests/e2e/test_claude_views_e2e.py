@@ -105,6 +105,22 @@ def test_transactions_name_the_raw_fields_that_have_a_value(db):
     ]
 
 
+def test_each_place_has_one_cluster_worked_out_from_its_coordinates(db):
+    db.execute("TRUNCATE places, place_clusters")
+    db.execute(
+        "INSERT INTO place_clusters (id, area, release) VALUES"
+        " ('00000000-0000-0000-0000-000000000001', '((0,0),(4,0),(4,2),(0,2))', 'r1'),"
+        # Overlaps the first from longitude 3 to 4.
+        " ('00000000-0000-0000-0000-000000000002', '((3,0),(9,0),(9,2),(3,2))', 'r1')"
+    )
+    db.cursor().executemany(
+        "INSERT INTO places (id, longitude, latitude) VALUES (gen_random_uuid(), %s, %s)",
+        [(1, 1), (3.5, 1), (8, 1), (1, 8)],
+    )
+    rows = db.execute("SELECT cluster_id FROM claude.places").fetchall()
+    assert sorted(i.int if i else 0 for (i,) in rows) == [0, 1, 1, 2]
+
+
 def test_login_reads_only_the_views(db, reader):
     for view in COLUMNS:
         reader.execute(f"SELECT * FROM claude.{view}")

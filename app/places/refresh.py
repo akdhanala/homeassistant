@@ -8,7 +8,6 @@ import logging
 import os
 import time
 import traceback
-from uuid import UUID, uuid4
 
 from shapely import Polygon
 from sqlalchemy.orm import Session
@@ -55,31 +54,13 @@ def _describe(error: Exception) -> str:
     return f"{type(error).__name__}\n{frames}"
 
 
-def _replacements(
-    areas: list[Polygon], old: dict[UUID, Polygon]
-) -> tuple[dict[UUID, Polygon], set[UUID]]:
-    """An ID for each new area, and the IDs of the old clusters that are left over.
-
-    An area takes over the ID of the old one it overlaps most, if any. The places in
-    both then keep their cluster, so they aren't all rewritten for a new release.
-    """
-    left = dict(old)
-    new = {}
-    for area in areas:
-        shared = {i: a.intersection(area).area for i, a in left.items() if a.intersects(area)}
-        cluster_id = max(shared, key=shared.get) if shared else uuid4()
-        left.pop(cluster_id, None)
-        new[cluster_id] = area
-    return new, set(left)
-
-
-def refresh_cluster(session: Session, overture: Overture, cluster_id: UUID, area: Polygon) -> int:
+def refresh_cluster(session: Session, overture: Overture, area: Polygon) -> int:
     """Load an area's places and save them, all or nothing. Returns how many."""
     places = PlaceRepository(session)
     with overture.load_places(area) as loaded, session.begin():
         if places.count_outside(area) + loaded.count > MAX_PLACES:
             raise TooManyPlaces
-        places.save_cluster(cluster_id, area, overture.release, loaded.read())
+        places.save_cluster(area, overture.release, loaded.read())
         return loaded.count
 
 
@@ -96,27 +77,27 @@ def refresh(session: Session, overture: Overture, days: int, deadline: float) ->
         stored = PlaceRepository(session).clusters()
     areas = plan_areas(coordinates, {c.id: c.area for c in stored if c.release == overture.release})
     old = {c.id: c.area for c in stored if c.id not in areas.kept}
-    new, retired = _replacements(areas.new, old)
+    new = areas.new
     log.info("%d recent clusters, %d to load", len(areas.kept) + len(new), len(new))
 
-    missing = dict(new)
+    missing = list(new)
     # One at a time, because each download at once would take hundreds of MB more, and
     # Vercel gives the app 2 GB.
-    for number, (cluster_id, area) in enumerate(new.items(), 1):
+    for number, area in enumerate(new, 1):
         if time.monotonic() >= deadline:
             log.error("Places refresh ran out of time at cluster %d of %d", number, len(new))
             break
         try:
-            count = refresh_cluster(session, overture, cluster_id, area)
+            count = refresh_cluster(session, overture, area)
             log.info("Loaded %d places for cluster %d of %d", count, number, len(new))
-            del missing[cluster_id]
+            missing.remove(area)
         except Exception as e:
             log.error("Loading cluster %d of %d failed: %s", number, len(new), _describe(e))
 
     # Keep what an area that failed would have replaced.
-    retired = {i for i in retired if not any(old[i].intersects(area) for area in missing.values())}
+    retired = [i for i, area in old.items() if not any(area.intersects(m) for m in missing)]
     with session.begin():
-        PlaceRepository(session).clean_up(retired, missing.values())
+        PlaceRepository(session).clean_up(retired, missing)
     log.info("Deleted %d clusters", len(retired))
     return not missing
 

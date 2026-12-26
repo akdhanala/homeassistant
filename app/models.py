@@ -7,7 +7,7 @@ from enum import StrEnum
 from uuid import UUID
 
 from shapely import Polygon
-from sqlalchemy import BigInteger, DateTime, Double, Enum, ForeignKey, Index, Numeric, Text, func
+from sqlalchemy import BigInteger, DateTime, Double, Enum, Index, Numeric, Text, func
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import UserDefinedType
@@ -189,7 +189,6 @@ class Place(Base):
 
     # Overture's own ID (GERS), which usually stays the same between releases.
     id: Mapped[UUID] = mapped_column(primary_key=True)
-    cluster_id: Mapped[UUID] = mapped_column(ForeignKey(PlaceCluster.id))
     latitude: Mapped[float]
     longitude: Mapped[float]
     name: Mapped[str | None]

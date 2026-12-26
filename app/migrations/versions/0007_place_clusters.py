@@ -20,7 +20,7 @@ depends_on = None
 
 
 def _create_owner(table: str, *columns: sa.Column) -> None:
-    """Create the table that says what each place was loaded for."""
+    """Create the table that says what places are loaded for."""
     op.create_table(
         table,
         sa.Column("id", sa.Uuid, primary_key=True),
@@ -38,23 +38,24 @@ def upgrade() -> None:
     op.drop_column("places", "city_id")
     op.drop_table("place_cities")
     _create_owner("place_clusters", sa.Column("area", PolygonType, nullable=False))
-    op.add_column(
-        "places",
-        sa.Column("cluster_id", sa.Uuid, sa.ForeignKey("place_clusters.id"), nullable=False),
-    )
     # An area can be centered on a single fix, so these leave out the area and
     # anything about a place that shows where it is.
     op.execute(
         "CREATE VIEW claude.place_clusters AS"
         " SELECT id, release, refreshed_at FROM public.place_clusters"
     )
-    op.execute("CREATE VIEW claude.places AS SELECT cluster_id FROM public.places")
+    op.execute(
+        "CREATE VIEW claude.places AS SELECT ("
+        "SELECT c.id FROM public.place_clusters c"
+        # Areas can overlap for a while after a refresh that partly failed.
+        " WHERE c.area @> point(p.longitude, p.latitude) ORDER BY c.id LIMIT 1"
+        ") AS cluster_id FROM public.places p"
+    )
 
 
 def downgrade() -> None:
     op.execute("DROP VIEW claude.places, claude.place_clusters")
     op.execute("TRUNCATE places")
-    op.drop_column("places", "cluster_id")
     op.drop_table("place_clusters")
     _create_owner("place_cities", sa.Column("name", sa.Text, nullable=False))
     op.add_column(

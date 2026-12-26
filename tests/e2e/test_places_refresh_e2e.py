@@ -79,10 +79,9 @@ def test_loads_only_around_visits_once_per_release(db, run):
 def test_visit_outside_the_box_grows_it(db, run):
     visit(db, EAST)
     assert run()
-    before = clusters(db)
     visit(db, EAST_2)
     assert run()
-    assert (clusters(db), places(db)) == (before, [1, 2, 3])
+    assert (len(clusters(db)), places(db)) == (1, [1, 2, 3])
 
 
 def test_visit_between_two_clusters_merges_them(db, run):
@@ -98,10 +97,9 @@ def test_visit_between_two_clusters_merges_them(db, run):
 def test_new_release_updates_and_adds_but_keeps_dropped_places(db, run, files):
     visit(db, EAST)
     assert run()
-    [cluster_id] = clusters(db)
     files.write_places((2, 10.001, 0, {"names": {"primary": "Renamed"}}), (6, 10, 0.001))
     assert run("r2")
-    assert clusters(db) == {cluster_id: "r2"}
+    assert list(clusters(db).values()) == ["r2"]
     names = db.execute("SELECT id, name FROM places ORDER BY id").fetchall()
     assert [(i.int, name) for i, name in names] == [(1, None), (2, "Renamed"), (6, None)]
 

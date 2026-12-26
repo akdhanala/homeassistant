@@ -89,26 +89,27 @@ def test_payment_channel_is_filled_from_raw(engine):
 def test_switching_from_cities_to_clusters_and_back_empties_places(engine):
     one = "'00000000-0000-0000-0000-000000000001'"
 
-    def add_place(owner, owner_column, extra):
+    def run(*statements):
         with engine.begin() as conn:
-            conn.execute(text(f"INSERT INTO {owner} VALUES ({one}, {extra}, 'r1')"))
-            conn.execute(text(
-                f"INSERT INTO places (id, {owner_column}, latitude, longitude)"
-                f" VALUES ({one}, {one}, 0, 0)"
-            ))
+            for statement in statements:
+                conn.execute(text(statement))
 
     def count_places():
         with engine.connect() as conn:
             return conn.scalar(text("SELECT count(*) FROM places"))
 
+    add_city_and_place = (
+        f"INSERT INTO place_cities VALUES ({one}, 'City', 'r1')",
+        f"INSERT INTO places (id, city_id, latitude, longitude) VALUES ({one}, {one}, 0, 0)",
+    )
     upgrade(engine, "0006")
-    add_place("place_cities", "city_id", "'City'")
+    run(*add_city_and_place)
     upgrade(engine, "0007")
     assert count_places() == 0
-    add_place("place_clusters", "cluster_id", "'((0,0),(1,0),(1,1))'")
+    run(f"INSERT INTO places (id, latitude, longitude) VALUES ({one}, 0, 0)")
     command.downgrade(alembic_config(engine), "0006")
     assert count_places() == 0
-    add_place("place_cities", "city_id", "'City'")
+    run(*add_city_and_place)
 
 
 def test_downgrade_restores_the_view_and_drops_the_column(engine):
