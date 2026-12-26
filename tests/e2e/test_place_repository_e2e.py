@@ -97,3 +97,19 @@ def test_recent_coordinates(session, db):
         locations = LocationRepository(session)
         assert locations.recent_coordinates(15) == [(3, 4), (1, 2)]
         assert len(locations.recent_coordinates(30)) == 3
+
+
+def test_recent_coordinates_leave_out_automotive_fixes(session, db):
+    db.cursor().executemany(
+        "INSERT INTO location_history (username, latitude, longitude, recorded_at, motion_activities)"
+        " VALUES ('alice', %s, 0, now() - %s * interval '1 hour', %s::text[])",
+        [
+            (1, 6, None),
+            (2, 5, []),
+            (3, 4, ["walking"]),
+            (4, 3, ["automotive"]),
+            (5, 2, ["stationary", "automotive"]),
+        ],
+    )
+    with session.begin():
+        assert LocationRepository(session).recent_coordinates(1) == [(1, 0), (2, 0), (3, 0)]

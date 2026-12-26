@@ -2,7 +2,7 @@ from datetime import timedelta
 from typing import Annotated
 
 from fastapi import Depends
-from sqlalchemy import func, select
+from sqlalchemy import func, select, or_
 from sqlalchemy.orm import Session
 
 from app.db import SessionDep
@@ -33,10 +33,16 @@ class LocationRepository:
         )
 
     def recent_coordinates(self, days: int) -> list[tuple[float, float]]:
-        """The (latitude, longitude) of every phone's fixes from the last `days` days."""
+        """The (latitude, longitude) of every phone's non-automotive fixes from the last `days` days."""
         rows = self.session.execute(
             select(LocationHistory.latitude, LocationHistory.longitude)
-            .where(LocationHistory.recorded_at >= func.now() - timedelta(days=days))
+            .where(
+                LocationHistory.recorded_at >= func.now() - timedelta(days=days),
+                or_(
+                    LocationHistory.motion_activities.is_(None),
+                    ~LocationHistory.motion_activities.contains(["automotive"]),
+                ),
+            )
             .order_by(LocationHistory.recorded_at)
         )
         return [(latitude, longitude) for latitude, longitude in rows]
