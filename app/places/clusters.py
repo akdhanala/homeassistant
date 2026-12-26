@@ -36,16 +36,13 @@ def group(points: np.ndarray) -> list[np.ndarray]:
 
     if not len(points):
         return []
-    # DBSCAN's memory grows with the number of pairs of neighbors, so count the many
-    # fixes of a phone lying still as one. Four decimals are about 11 meters.
-    spots, spot_of_point = np.unique(points.round(4), axis=0, return_inverse=True)
     # Haversine distances take (latitude, longitude) in radians, so meters become radians too.
     labels = DBSCAN(
         eps=EPS_M / EARTH_RADIUS_M,
         min_samples=MIN_SAMPLES,
         metric="haversine",
         algorithm="ball_tree",
-    ).fit_predict(np.radians(spots[:, ::-1]))[spot_of_point.ravel()]
+    ).fit_predict(np.radians(points[:, ::-1]))
     # DBSCAN labels the points that belong to no cluster -1.
     return [points[labels == label] for label in np.unique(labels) if label != -1]
 
