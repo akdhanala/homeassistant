@@ -10,7 +10,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.models import Place, PlaceCluster, PolygonType
-from app.places.clusters import EARTH_RADIUS_M
+from app.utils import EARTH_RADIUS_M
 
 
 COLUMNS = [c.name for c in Place.__table__.columns]

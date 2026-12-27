@@ -10,9 +10,9 @@ from sqlalchemy.orm import Session
 
 from app.db import make_engine
 from app.models import BankTransaction, LocationHistory
-from app.places.clusters import METERS_PER_DEGREE
 from app.reporting.nearby import locations_by_date, pois_by_date, within_reach
 from app.repositories.places import COLUMNS, PlaceRepository
+from app.utils import METERS_PER_DEGREE
 
 
 pytestmark = pytest.mark.e2e

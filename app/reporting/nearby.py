@@ -14,9 +14,9 @@ from sqlalchemy.orm import Session
 from tzfpy import get_tz
 
 from app.models import BankTransaction, LocationHistory, Place
-from app.places.clusters import meters_between
 from app.repositories.locations import LocationRepository
 from app.repositories.places import PlaceRepository
+from app.utils import meters_between
 
 
 MIN_RADIUS_M = 500

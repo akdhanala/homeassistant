@@ -6,8 +6,8 @@ from datetime import date, datetime
 import pytest
 
 from app.models import LocationHistory, Place
-from app.places.clusters import METERS_PER_DEGREE
 from app.reporting.nearby import local_date, within_reach
+from app.utils import METERS_PER_DEGREE
 
 
 DENVER = (39.74, -104.99)

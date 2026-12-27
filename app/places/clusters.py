@@ -12,9 +12,9 @@ import numpy as np
 from shapely import LineString, MultiPoint, Polygon, box, contains_xy, get_parts, union_all
 from shapely.affinity import rotate, scale
 
+from app.utils import METERS_PER_DEGREE, meters_between
 
-EARTH_RADIUS_M = 6_371_000
-METERS_PER_DEGREE = np.pi * EARTH_RADIUS_M / 180
+
 EPS_M = 2500  # how close two points must be to count as neighbors
 PADDING_M = 500  # space between a cluster's outermost points and its box
 
@@ -25,16 +25,6 @@ class Areas:
 
     kept: set[UUID]  # stored areas that are still right
     new: list[Polygon]
-
-
-def meters_between(longitude, latitude, other_longitude, other_latitude) -> np.ndarray:
-    """The haversine distance between points in radians, given as numbers or arrays."""
-    h = (
-        np.sin((latitude - other_latitude) / 2) ** 2
-        + np.cos(latitude) * np.cos(other_latitude)
-        * np.sin((longitude - other_longitude) / 2) ** 2
-    )
-    return 2 * EARTH_RADIUS_M * np.arcsin(np.sqrt(np.minimum(h, 1)))
 
 
 def group(points: np.ndarray) -> list[np.ndarray]:
