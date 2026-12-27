@@ -27,6 +27,16 @@ class Areas:
     new: list[Polygon]
 
 
+def meters_between(longitude, latitude, other_longitude, other_latitude) -> np.ndarray:
+    """The haversine distance between points in radians, given as numbers or arrays."""
+    h = (
+        np.sin((latitude - other_latitude) / 2) ** 2
+        + np.cos(latitude) * np.cos(other_latitude)
+        * np.sin((longitude - other_longitude) / 2) ** 2
+    )
+    return 2 * EARTH_RADIUS_M * np.arcsin(np.sqrt(np.minimum(h, 1)))
+
+
 def group(points: np.ndarray) -> list[np.ndarray]:
     """Split (longitude, latitude) rows into clusters: points within EPS_M of each
     other, directly or through other points, are together.
@@ -44,13 +54,7 @@ def group(points: np.ndarray) -> list[np.ndarray]:
         while frontier:
             i = frontier.pop()
             members.append(i)
-            # The haversine distance from this point to every point.
-            h = (
-                np.sin((latitude - latitude[i]) / 2) ** 2
-                + np.cos(latitude) * np.cos(latitude[i])
-                * np.sin((longitude - longitude[i]) / 2) ** 2
-            )
-            meters = 2 * EARTH_RADIUS_M * np.arcsin(np.sqrt(np.minimum(h, 1)))
+            meters = meters_between(longitude, latitude, longitude[i], latitude[i])
             near = np.flatnonzero(left & (meters <= EPS_M))
             left[near] = False
             frontier.extend(near.tolist())

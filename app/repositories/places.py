@@ -1,14 +1,16 @@
+import math
 from collections.abc import Collection, Iterable
 from uuid import UUID, uuid4
 
 from shapely import Polygon
 from sqlalchemy import (
-    ColumnElement, cast, column, delete, exists, func, not_, or_, select, table, text, tuple_,
+    ColumnElement, and_, cast, column, delete, exists, false, func, not_, or_, select, table, text, tuple_,
 )
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.models import Place, PlaceCluster, PolygonType
+from app.places.clusters import EARTH_RADIUS_M
 
 
 COLUMNS = [c.name for c in Place.__table__.columns]
@@ -19,6 +21,18 @@ NEW_PLACES = table("new_places", *(column(name) for name in COLUMNS))
 def _inside(area) -> ColumnElement[bool]:
     """Whether a place is inside an area, given as a column or a shapely Polygon."""
     return cast(area, PolygonType).bool_op("@>")(func.point(Place.longitude, Place.latitude))
+
+
+def _in_box_around(latitude: float, longitude: float, meters: float) -> ColumnElement[bool]:
+    """Whether a place is in the smallest latitude/longitude box that holds a circle."""
+    angle = meters / EARTH_RADIUS_M
+    height = math.degrees(angle)
+    # The circle is widest a little toward the pole from its center.
+    width = math.degrees(math.asin(min(1, math.sin(angle) / math.cos(math.radians(latitude)))))
+    return and_(
+        Place.latitude.between(latitude - height, latitude + height),
+        Place.longitude.between(longitude - width, longitude + width),
+    )
 
 
 class PlaceRepository:
@@ -36,6 +50,19 @@ class PlaceRepository:
     def count_outside(self, area: Polygon) -> int:
         """How many of the loaded places are outside an area."""
         return self.session.scalar(select(func.count()).select_from(Place).where(not_(_inside(area))))
+
+    def open_near(self, circles: Iterable[tuple[float, float, float]]) -> list[Place]:
+        """Places that may be in any of these (latitude, longitude, meters) circles:
+        those in the box around one, so check the distance too. Leaves out places
+        known to be closed, for now or for good.
+        """
+        # Overture doesn't always give a status, and NULL would fail a plain NOT IN.
+        is_open = or_(
+            Place.operating_status.is_(None),
+            Place.operating_status.not_in(["temporarily_closed", "permanently_closed"]),
+        )
+        boxes = or_(false(), *(_in_box_around(*circle) for circle in circles))
+        return list(self.session.scalars(select(Place).where(is_open, boxes).order_by(Place.id)))
 
     def save_cluster(self, area: Polygon, release: str, places: Iterable[dict]) -> None:
         """Add a cluster, and add or update `places`, given as values by column.
