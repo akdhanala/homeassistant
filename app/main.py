@@ -20,6 +20,7 @@ app = FastAPI(
     description="homeassistant",
     version="1.0.0",
     lifespan=lifespan,
+    openapi_url=None,  # no public schema, and so no /docs or /redoc
 )
 app.include_router(health.router)
 app.include_router(owntracks.router)
