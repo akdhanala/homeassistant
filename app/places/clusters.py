@@ -12,9 +12,9 @@ import numpy as np
 from shapely import LineString, MultiPoint, Polygon, box, contains_xy, get_parts, union_all
 from shapely.affinity import rotate, scale
 
+from app.utils import METERS_PER_DEGREE, meters_between
 
-EARTH_RADIUS_M = 6_371_000
-METERS_PER_DEGREE = np.pi * EARTH_RADIUS_M / 180
+
 EPS_M = 2500  # how close two points must be to count as neighbors
 PADDING_M = 500  # space between a cluster's outermost points and its box
 
@@ -44,13 +44,7 @@ def group(points: np.ndarray) -> list[np.ndarray]:
         while frontier:
             i = frontier.pop()
             members.append(i)
-            # The haversine distance from this point to every point.
-            h = (
-                np.sin((latitude - latitude[i]) / 2) ** 2
-                + np.cos(latitude) * np.cos(latitude[i])
-                * np.sin((longitude - longitude[i]) / 2) ** 2
-            )
-            meters = 2 * EARTH_RADIUS_M * np.arcsin(np.sqrt(np.minimum(h, 1)))
+            meters = meters_between(longitude, latitude, longitude[i], latitude[i])
             near = np.flatnonzero(left & (meters <= EPS_M))
             left[near] = False
             frontier.extend(near.tolist())

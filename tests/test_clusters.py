@@ -10,8 +10,8 @@ from shapely import Point, box
 from shapely.affinity import scale
 from sklearn.cluster import DBSCAN
 
-from app.places.clusters import EARTH_RADIUS_M, EPS_M, METERS_PER_DEGREE
-from app.places.clusters import group, plan_areas, smallest_box
+from app.places.clusters import EPS_M, group, plan_areas, smallest_box
+from app.utils import EARTH_RADIUS_M, METERS_PER_DEGREE
 
 
 KM = 1000 / METERS_PER_DEGREE  # in degrees

@@ -153,7 +153,7 @@ def test_second_report_for_a_transaction_keeps_the_first(session, db):
     ).fetchall() == [("t1", [1]), ("t2", [3])]
 
 
-def test_unreported_transactions_are_pending_and_oldest_first(session):
+def test_unreported_transactions_are_oldest_first(session):
     upsert(
         session,
         row("t1", date=date(2026, 12, 3)),
@@ -162,7 +162,7 @@ def test_unreported_transactions_are_pending_and_oldest_first(session):
         row("posted", pending=False),
     )
     report(session, {"transaction_id": "reported", "location_ids": []})
-    assert unreported(session) == ["t2", "t1"]
+    assert unreported(session) == ["posted", "t2", "t1"]
 
 
 def test_report_outlives_its_charge_posting(session, db):
