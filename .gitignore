@@ -21,4 +21,4 @@ env.bak/
 venv.bak/ 
 
 # Its saved outputs can hold location history.
-notebook.ipynb
+*.ipynb
