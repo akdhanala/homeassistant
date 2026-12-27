@@ -1,7 +1,7 @@
 from typing import Annotated
 
 from fastapi import Depends
-from sqlalchemy import exists, select
+from sqlalchemy import exists, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -10,22 +10,28 @@ from app.models import BankTransaction, CreditCardReport
 
 
 class CreditCardReportRepository:
-    """The `credit_card_reports` table: at most one report per pending charge."""
+    """The `credit_card_reports` table: at most one report per charge."""
 
     def __init__(self, session: Session):
         self.session = session
 
     def unreported_transactions(self) -> list[BankTransaction]:
-        """Pending transactions that have no report yet, oldest first.
+        """Transactions that have no report yet, oldest first, except online ones.
 
-        Posted ones are left out: Plaid gives a charge a new transaction ID
-        when it posts, so it would be reported twice.
+        Plaid gives a charge a new transaction ID when it posts, so a posted one
+        also counts as reported if it was while pending.
         """
-        reported = exists().where(CreditCardReport.transaction_id == BankTransaction.transaction_id)
+        reported = exists().where(
+            or_(
+                CreditCardReport.transaction_id == BankTransaction.transaction_id,
+                CreditCardReport.transaction_id
+                == BankTransaction.raw["pending_transaction_id"].astext,
+            )
+        )
         return list(
             self.session.scalars(
                 select(BankTransaction)
-                .where(BankTransaction.pending, ~reported)
+                .where(BankTransaction.payment_channel.is_distinct_from("online"), ~reported)
                 .order_by(BankTransaction.date, BankTransaction.transaction_id)
             )
         )

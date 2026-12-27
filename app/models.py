@@ -132,14 +132,14 @@ class Decision(StrEnum):
 
 
 class CreditCardReport(Base):
-    """Where the phones were around a pending charge, and whether it looks
-    like ours. At most one per transaction."""
+    """Where the phones were around a charge, and whether it looks like ours.
+    At most one per charge."""
 
     __tablename__ = "credit_card_reports"
 
-    # The pending transaction's ID. Not a foreign key, because Plaid replaces
-    # that transaction when the charge posts, and the report should outlive it.
-    # The posted one has this ID in raw->>'pending_transaction_id'.
+    # Not a foreign key, because Plaid replaces a pending transaction when the
+    # charge posts, and the report should outlive it. The posted one then has
+    # this ID in raw->>'pending_transaction_id'.
     transaction_id: Mapped[str] = mapped_column(primary_key=True)
     # The location_history rows considered; empty if no phone reported.
     location_ids: Mapped[list[int]] = mapped_column(ARRAY(BigInteger))
