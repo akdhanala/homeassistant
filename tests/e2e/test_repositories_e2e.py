@@ -153,14 +153,13 @@ def test_second_report_for_a_transaction_keeps_the_first(session, db):
     ).fetchall() == [("t1", [1]), ("t2", [3])]
 
 
-def test_unreported_transactions_are_oldest_first_without_online_ones(session):
+def test_unreported_transactions_are_oldest_first(session):
     upsert(
         session,
         row("t1", date=date(2026, 12, 3)),
-        row("t2", date=date(2026, 12, 2), payment_channel="in store"),
+        row("t2", date=date(2026, 12, 2)),
         row("reported"),
-        row("posted", pending=False, payment_channel="other"),
-        row("online", payment_channel="online"),
+        row("posted", pending=False),
     )
     report(session, {"transaction_id": "reported", "location_ids": []})
     assert unreported(session) == ["posted", "t2", "t1"]

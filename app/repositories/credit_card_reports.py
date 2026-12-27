@@ -16,7 +16,7 @@ class CreditCardReportRepository:
         self.session = session
 
     def unreported_transactions(self) -> list[BankTransaction]:
-        """Transactions that have no report yet, oldest first, except online ones.
+        """Transactions that have no report yet, oldest first.
 
         Plaid gives a charge a new transaction ID when it posts, so a posted one
         also counts as reported if it was while pending.
@@ -31,7 +31,7 @@ class CreditCardReportRepository:
         return list(
             self.session.scalars(
                 select(BankTransaction)
-                .where(BankTransaction.payment_channel.is_distinct_from("online"), ~reported)
+                .where(~reported)
                 .order_by(BankTransaction.date, BankTransaction.transaction_id)
             )
         )

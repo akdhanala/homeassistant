@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from tzfpy import get_tz
 
 from app.models import BankTransaction, LocationHistory, Place
+from app.repositories.credit_card_reports import CreditCardReportRepository
 from app.repositories.locations import LocationRepository
 from app.repositories.places import PlaceRepository
 from app.utils import meters_between
@@ -30,6 +31,15 @@ MOST_BEHIND = dt.timedelta(hours=12)
 class NearbyPlace:
     place: Place
     meters: float  # from the nearest fix that it's within reach of
+
+
+def transactions_to_report(session: Session) -> list[BankTransaction]:
+    """The transactions without a report that we'd report on, oldest first.
+
+    Online ones are left out for now, as where the phones were says little about them.
+    """
+    unreported = CreditCardReportRepository(session).unreported_transactions()
+    return [t for t in unreported if t.payment_channel != "online"]
 
 
 def local_date(fix: LocationHistory) -> dt.date:
