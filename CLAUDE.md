@@ -2,13 +2,20 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Orchestrating
+
+If you are the session the user is talking to, you are the orchestrator: split the work up, hand it out, and check what comes back. If you were given a task by another session or agent, do that task yourself and don't hand it on.
+
+- Work usually arrives as a GitHub issue the user has already written. Give each issue its own worker in its own worktree, and have the worker read the issue itself. Being handed the issue is the go-ahead to start.
+- If you don't have an issue, ask for one.
+- If the user doesn't have one handy but has work to do, propose the split and wait for the user's go-ahead before creating the issues and their respective workers.
+- They may touch the same files: when `main` moves, the worker rebases its own branch, resolves the conflicts and reruns the tests.
+- Give each worker a directive to write a plan for their issue. Report back to the user when the plan is ready for their review.
+- Once the user gives the go ahead, tell the worker to file a pull request.
+
 ## Commands
 
 The project uses [uv](https://docs.astral.sh/uv/) (`uv.lock`) and Python 3.14 (`.python-version`).
-
-## Plans
-
-Whenever you are asked to create a plan, write it as a Markdown file in the workspace temp folder, `/tmp/vscode-homeassistant` (`$WORKSPACE_TMP`, set up by `homeassistant.code-workspace`), not in the repo. If you are working on an Github Issue, output the plan in the comments of that Issue.
 
 ## Querying the data
 
