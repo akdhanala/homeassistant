@@ -80,6 +80,48 @@ If a bank fails in the daily sync, the others still sync. If the sync runs out o
 
 Amounts use Plaid's sign, so positive means money out of the account.
 
+### Apple Wallet
+
+An iOS shortcut can send each Apple Pay tap to `POST /wallet/transactions`, which stores it in `wallet_transactions`. For now the JSON is kept as sent, in `raw`, because Apple doesn't document what the shortcut gets. Only what Postgres can't store is changed: null characters and broken Unicode become `�`, and the numbers `NaN` and infinity become the text `nan`, `inf` or `-inf`.
+
+A row means a tap, not a charge: users report that the shortcut can run for a declined payment, or not at all.
+
+To set it up on the iPhone:
+
+1. Get the login header, using the phone's name and password from `OWNTRACKS_USERS`:
+
+   ```sh
+   python3 -c "import base64, getpass; print('Basic', base64.b64encode(f'{input(\"Name: \")}:{getpass.getpass()}'.encode()).decode())"
+   ```
+
+   Anyone who can see the shortcut can read the password from this, so don't share or export the shortcut.
+2. In Shortcuts → Automation, add a **Wallet** automation (**Transaction** before iOS 26). Choose the cards and **Run Immediately**. Put each card in only one automation, or its taps are stored twice. If there's a Privacy setting called **Allow Running When Locked**, turn it on.
+3. Add the action **Get Current Location**. A slow or failed location might stop the tap from being sent; we haven't checked. If taps go missing, remove this step first.
+4. Add **Get Contents of URL** with the URL `https://<host>/wallet/transactions`, the method **POST** and a header `Authorization` with the value from step 1. Set the request body to **JSON**, with these fields, all of type Text:
+
+   | Field | Value |
+   | --- | --- |
+   | `input` | Shortcut Input, as a whole |
+   | `amount`, `merchant`, `card`, `name` | Shortcut Input, with that property chosen |
+   | `latitude`, `longitude` | Current Location, with that property chosen |
+
+5. Run it once with the play button and allow what it asks for. This stores a row without a purchase in it, which you can delete.
+
+Then buy something with the phone locked, and look at what arrived:
+
+```sql
+SELECT id, received_at, jsonb_pretty(raw) FROM wallet_transactions ORDER BY id DESC LIMIT 5;
+```
+
+Check that:
+
+- There's exactly one new row, from about when you paid.
+- `amount`, `merchant`, `card` and `name` are filled in. Note how the amount is written, such as `$4.50` or `4.5`.
+- `input` holds anything the other fields don't.
+- `latitude` and `longitude` are where you paid.
+
+If there's no row, look for the request in Vercel's logs. A 401 means the header is wrong, and a 422 that the body isn't a JSON object. No request at all means the shortcut didn't get that far.
+
 ### Places
 
 A schedule in `vercel.json` calls `POST /places-refresh` daily at 09:00 UTC, also with `CRON_SECRET`. It fills the `places` table with the shops, restaurants and other places that [Overture Maps](https://docs.overturemaps.org/guides/places/) lists around the phones' recent locations, and deletes the others, except those that a [credit card report](#credit-card-reports) links to. Overture is free and needs no account.
