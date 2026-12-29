@@ -104,7 +104,7 @@ def server(database_url, tmp_path_factory):
 @pytest.fixture
 def db(database_url, server):
     """An autocommit connection to the server's database, with an empty
-    location_history. Depends on `server` because startup creates the schema."""
+    location_history and credit_card_reports. Depends on `server` because startup creates the schema."""
     with psycopg.connect(database_url, autocommit=True) as conn:
-        conn.execute("TRUNCATE location_history")
+        conn.execute("TRUNCATE location_history, credit_card_reports")
         yield conn

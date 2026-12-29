@@ -26,7 +26,7 @@ DAY = date(2026, 12, 2)
 
 @pytest.fixture
 def session(db, database_url):
-    db.execute("TRUNCATE places, place_clusters")
+    db.execute("TRUNCATE places, place_clusters, credit_card_reports")
     with Session(make_engine(database_url)) as session:
         yield session
 

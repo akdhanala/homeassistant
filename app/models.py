@@ -7,7 +7,9 @@ from enum import StrEnum
 from uuid import UUID
 
 from shapely import Polygon
-from sqlalchemy import BigInteger, DateTime, Double, Enum, Index, Numeric, Text, func
+from sqlalchemy import (
+    BigInteger, CheckConstraint, DateTime, Double, Enum, ForeignKey, Index, Numeric, Text, func, true,
+)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import UserDefinedType
@@ -140,17 +142,20 @@ class Decision(StrEnum):
 
 
 class CreditCardReport(Base):
-    """Where the phones were around a charge, and whether it looks like ours.
-    At most one per charge."""
+    """Whether a charge looks like ours, and why. At most one per charge."""
 
     __tablename__ = "credit_card_reports"
+    # Postgres looks for reports of each place that's deleted.
+    __table_args__ = (Index("credit_card_reports_place_id", "place_id"),)
 
     # Not a foreign key, because Plaid replaces a pending transaction when the
     # charge posts, and the report should outlive it. The posted one then has
     # this ID in pending_transaction_id.
     transaction_id: Mapped[str] = mapped_column(primary_key=True)
-    # The location_history rows considered; empty if no phone reported.
-    location_ids: Mapped[list[int]] = mapped_column(ARRAY(BigInteger))
+    # The place that a rule matched, and the phone location nearest it; NULL if none
+    # did.
+    location_id: Mapped[int | None] = mapped_column(ForeignKey("location_history.id"))
+    place_id: Mapped[UUID | None] = mapped_column(ForeignKey("places.id"))
     decision: Mapped[Decision] = mapped_column(
         Enum(
             Decision,
@@ -178,6 +183,17 @@ class PlaceCluster(Base):
     # The Overture release its places were last loaded from, such as "2026-12-16.0".
     release: Mapped[str]
     refreshed_at: Mapped[dt.datetime] = mapped_column(server_default=func.now())
+
+
+class PlacesRefresh(Base):
+    """The last places refresh that fully succeeded. At most one row."""
+
+    __tablename__ = "places_refresh"
+    __table_args__ = (CheckConstraint("only_row", name="places_refresh_only_row"),)
+
+    only_row: Mapped[bool] = mapped_column(primary_key=True, server_default=true())
+    # Just before it read the phones' locations.
+    started_at: Mapped[dt.datetime]
 
 
 class Place(Base):
