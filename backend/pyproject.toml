@@ -3,7 +3,6 @@ name = "homeassistant"
 version = "0.1.0"
 requires-python = ">=3.14"
 license = "MIT"
-license-files = ["LICENSE"]
 dependencies = [
     "alembic>=1.20.1",
     "duckdb==2.0.1",

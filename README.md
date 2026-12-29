@@ -2,9 +2,15 @@
 
 Receives [OwnTracks](https://owntracks.org) location updates over HTTP and stores them in Postgres.
 
+The repo holds two applications:
+
+- `backend/`: the FastAPI app. Run every `uv` command below from this folder.
+- `frontend/`: a placeholder page for now.
+
 ## Run
 
 ```sh
+cd backend
 export HOMEASSISTANT_DATABASE_URL=postgresql://user:pass@localhost/homeassistant
 export OWNTRACKS_USERS="alice-iphone:<password>,bob-pixel:<password>"
 uv run uvicorn app.main:app --host 127.0.0.1
@@ -42,7 +48,7 @@ Transactions from linked banks are pulled with Plaid's [`/transactions/sync`](ht
 
 1. Install the [Plaid CLI](https://plaid.com/docs/resources/cli/) (`brew install plaid/plaid-cli/plaid`), then run `plaid login`. Get Production keys with `plaid trial`, which is free for up to 10 banks.
 2. Link each bank with `plaid link --products transactions`. This gives 90 days of history.
-3. Set these environment variables, in `.env` locally and in the Vercel project settings:
+3. Set these environment variables, in `.env` at the top of the repo and in the backend's Vercel project settings:
 
    ```sh
    PLAID_CLIENT_ID=...
@@ -55,7 +61,7 @@ Transactions from linked banks are pulled with Plaid's [`/transactions/sync`](ht
 4. Backfill once, locally. A first sync can be too slow to run inside a request:
 
    ```sh
-   uv run --env-file .env python -m app.plaid.sync
+   uv run --env-file ../.env python -m app.plaid.sync
    ```
 
 5. Set `CRON_SECRET` in the Vercel project settings to a random string of at least 16 characters, then deploy. Vercel sends it with each scheduled sync, and without it every sync gets a 401. Changing it later also needs a redeploy.
@@ -67,14 +73,14 @@ Transactions from linked banks are pulled with Plaid's [`/transactions/sync`](ht
 6. Once it's deployed, tell Plaid where to send each bank's [webhooks](https://plaid.com/docs/api/webhooks/), using the app's production domain:
 
    ```sh
-   uv run --env-file .env python -m app.plaid.webhooks https://<host>
+   uv run --env-file ../.env python -m app.plaid.webhooks https://<host>
    ```
 
    Plaid then sends each URL a test webhook, so look for a 200 from `/plaid/webhook/<alias>` in Vercel's logs. Backfill and run this again after adding a bank, and run it again after renaming one or changing the domain.
 
 After that, Plaid calls `POST /plaid/webhook/<alias>` when a bank's transactions change, and the app syncs that bank. Plaid [typically checks each bank one to four times a day](https://plaid.com/docs/transactions/). The app rejects webhooks that Plaid didn't sign, or signed more than 5 minutes ago. If a sync fails, or the bank was already tried in the last 10 minutes, Plaid sends the webhook again later, for up to 24 hours.
 
-In case webhooks are missed, a [Vercel Schedule](https://vercel.com/docs/schedules) in `vercel.json` also calls `POST /plaid/sync` to sync every bank daily at 06:00 UTC, starting up to 15 minutes late on Hobby.
+In case webhooks are missed, a [Vercel Schedule](https://vercel.com/docs/schedules) in `backend/vercel.json` also calls `POST /plaid/sync` to sync every bank daily at 06:00 UTC, starting up to 15 minutes late on Hobby.
 
 If a bank fails in the daily sync, the others still sync. If the sync runs out of time (240 seconds in total), the banks it hadn't finished wait for their next webhook or the next run. Either way the run shows as failed in Vercel, and the next one picks up where each bank last succeeded. To retry sooner, run the schedule by hand from the Vercel dashboard or with `vercel schedules invoke plaid-sync`. Wait 10 minutes first: a bank tried more recently than that is skipped, and the run still succeeds.
 
@@ -124,7 +130,7 @@ If there's no row, look for the request in Vercel's logs. A 401 means the header
 
 ### Places
 
-A schedule in `vercel.json` calls `POST /places-refresh` daily at 09:00 UTC, also with `CRON_SECRET`. It fills the `places` table with the shops, restaurants and other places that [Overture Maps](https://docs.overturemaps.org/guides/places/) lists around the phones' recent locations, and deletes the others, except those that a [credit card report](#credit-card-reports) links to. Overture is free and needs no account.
+A schedule in `backend/vercel.json` calls `POST /places-refresh` daily at 09:00 UTC, also with `CRON_SECRET`. It fills the `places` table with the shops, restaurants and other places that [Overture Maps](https://docs.overturemaps.org/guides/places/) lists around the phones' recent locations, and deletes the others, except those that a [credit card report](#credit-card-reports) links to. Overture is free and needs no account.
 
 Locations up to 2.5 km apart are grouped into a cluster, and each cluster gets the smallest box, at any angle, that holds it plus 500 m on every side. Boxes that overlap are combined into one area, so no place is loaded twice. The areas are stored in `place_clusters`.
 
@@ -145,7 +151,7 @@ A report is final: a charge isn't checked again when it posts or when more locat
 
 ## Change the database
 
-Tables are defined as [SQLAlchemy](https://docs.sqlalchemy.org) models in `app/models.py`, and [Alembic](https://alembic.sqlalchemy.org) migrations in `app/migrations/versions` bring a database up to date with them. To change a table, edit its model, then generate a migration by comparing the models with an up-to-date **development** database:
+Tables are defined as [SQLAlchemy](https://docs.sqlalchemy.org) models in `backend/app/models.py`, and [Alembic](https://alembic.sqlalchemy.org) migrations in `backend/app/migrations/versions` bring a database up to date with them. To change a table, edit its model, then generate a migration by comparing the models with an up-to-date **development** database:
 
 ```sh
 export HOMEASSISTANT_DATABASE_URL=postgresql://user:pass@localhost/homeassistant
@@ -155,7 +161,13 @@ uv run alembic revision --autogenerate -m "Add battery to location_history"
 
 Read the generated file before committing it: Alembic sees a renamed column as one dropped and one added, which loses its data. If a migration changes existing rows, add a test that inserts rows at the previous revision, upgrades, and checks them. The end-to-end tests fail if the models and migrations disagree.
 
-The app runs new migrations when it starts, so deploying is enough. Only `main` is deployed: `vercel.json` turns off Vercel's previews of other branches, which could otherwise migrate the production database. Its `ignoreCommand` also skips a deploy when nothing the app uses has changed since the last one, such as only docs, tests or Claude Code settings. A migration that fails is rolled back and stops the app from starting.
+The app runs new migrations when it starts, so deploying is enough. A migration that fails is rolled back and stops the app from starting.
+
+## Deploy
+
+Each application has its own Vercel project, connected to this repo. A project deploys only the folder its Root Directory setting names, `backend` or `frontend`, using the `vercel.json` in that folder.
+
+Only `main` is deployed: each `vercel.json` turns off Vercel's previews of other branches, which for the backend could otherwise migrate the production database. Its `ignoreCommand` also skips a deploy when nothing in the folder has changed since the project's last one. For the backend, changes to only the files in `backend/.deployignore`, such as tests, are skipped too.
 
 ## Test
 
@@ -173,7 +185,7 @@ uv run pytest -m e2e
 
 They're skipped if Docker isn't running. With Colima, Testcontainers mounts the socket from inside the VM (`/var/run/docker.sock`), so nothing extra is needed.
 
-The Plaid sync tests call Plaid's sandbox and read credentials only from `.env.test`, never from `.env`. Create it with your **sandbox** keys:
+The Plaid sync tests call Plaid's sandbox and read credentials only from `.env.test`, never from `.env`. Create it at the top of the repo with your **sandbox** keys:
 
 ```sh
 PLAID_CLIENT_ID=...

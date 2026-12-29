@@ -3,7 +3,7 @@
 Tell Plaid to send each bank in PLAID_ACCESS_TOKENS's webhooks to the app
 (run this once it's deployed, and again after adding or renaming a bank):
 
-    uv run --env-file .env python -m app.plaid.webhooks https://<host>
+    uv run --env-file ../.env python -m app.plaid.webhooks https://<host>
 """
 
 import hashlib

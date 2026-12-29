@@ -21,7 +21,7 @@ from app.plaid import webhooks
 
 pytestmark = pytest.mark.e2e
 
-ENV_FILE = Path(__file__).resolve().parents[2] / ".env.test"
+ENV_FILE = Path(__file__).resolve().parents[3] / ".env.test"
 LOCATION = {"_type": "location", "lat": 48.856826, "lon": 2.292713, "tst": 1766246400}
 # A sandbox token that Plaid rejects, so its sync fails.
 INVALID_TOKEN = "access-sandbox-00000000-0000-0000-0000-000000000000"

@@ -3,7 +3,7 @@
 Run a full sync of every bank in PLAID_ACCESS_TOKENS (e.g. the first
 backfill, which may be too slow to run inside a request):
 
-    uv run --env-file .env python -m app.plaid.sync
+    uv run --env-file ../.env python -m app.plaid.sync
 """
 
 import logging
