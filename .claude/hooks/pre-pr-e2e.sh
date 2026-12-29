@@ -5,6 +5,8 @@
 input=$(cat)
 command=$(jq -r '.tool_input.command // empty' <<<"$input")
 cd "$(jq -r '.cwd // empty' <<<"$input")" && cd "$(git rev-parse --show-toplevel)" || exit 2
+# The app is in backend/, except on branches from before the split.
+if [ -f backend/pyproject.toml ]; then cd backend || exit 2; fi
 
 # Only where a command starts, so text that mentions `gh pr create` doesn't count.
 changes_pr='(^|[;&|(])[[:space:]]*([A-Za-z_]+=[^ ]* +)*gh +pr +(create|new|edit)'
