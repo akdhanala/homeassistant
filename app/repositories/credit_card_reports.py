@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import Depends
@@ -15,8 +16,8 @@ class CreditCardReportRepository:
     def __init__(self, session: Session):
         self.session = session
 
-    def unreported_transactions(self) -> list[BankTransaction]:
-        """Transactions that have no report yet, oldest first.
+    def unreported_transactions(self, synced_before: datetime) -> list[BankTransaction]:
+        """Transactions last synced before a time that have no report yet, oldest first.
 
         Plaid gives a charge a new transaction ID when it posts, so a posted one
         also counts as reported if it was while pending.
@@ -30,7 +31,7 @@ class CreditCardReportRepository:
         return list(
             self.session.scalars(
                 select(BankTransaction)
-                .where(~reported)
+                .where(~reported, BankTransaction.updated_at < synced_before)
                 .order_by(BankTransaction.date, BankTransaction.transaction_id)
             )
         )

@@ -1,7 +1,7 @@
 """The Plaid and report repositories against Postgres. Locations are covered
 by the OwnTracks tests."""
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -134,9 +134,9 @@ def report(session, *rows):
         CreditCardReportRepository(session).add_many(list(rows))
 
 
-def unreported(session):
+def unreported(session, synced_before=datetime.max.replace(tzinfo=timezone.utc)):
     with session.begin():
-        found = CreditCardReportRepository(session).unreported_transactions()
+        found = CreditCardReportRepository(session).unreported_transactions(synced_before)
         return [t.transaction_id for t in found]
 
 
@@ -189,6 +189,17 @@ def test_unreported_transactions_are_oldest_first(session):
     )
     report(session, {"transaction_id": "reported", "location_id": None})
     assert unreported(session) == ["posted", "t2", "t1"]
+
+
+def test_unreported_transactions_were_synced_before_the_given_time(session, db):
+    upsert(session, row("before"), row("at"), row("after"))
+    time = datetime(2026, 12, 2, tzinfo=timezone.utc)
+    for transaction_id, seconds in (("before", -1), ("at", 0), ("after", 1)):
+        db.execute(
+            "UPDATE transactions SET updated_at = %s WHERE transaction_id = %s",
+            [time + timedelta(seconds=seconds), transaction_id],
+        )
+    assert unreported(session, time) == ["before"]
 
 
 def test_report_outlives_its_charge_posting(session, db, locations):
