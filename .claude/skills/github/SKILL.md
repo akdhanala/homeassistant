@@ -16,6 +16,6 @@ When creating a pull request, copy /templates/pull_request.md and fill in each s
 
 ## Merges
 
-- When merging a pull request, squash the commits if the cummalitive lines change doesn't exceed 300 lines. Otherwise, merge the default way. 
-- When you do merge in either way, ensure the pull request's description and title are maintained in the merge commit. 
+- When merging a pull request, squash the commits if the cumulative lines change doesn't exceed 300 lines. Otherwise, merge the default way. 
+- When you do merge, ensure the pull request's description and title are maintained in the merge commit. 
 - Upon a successful merge, delete the branch and its remote ref.

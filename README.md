@@ -106,7 +106,7 @@ uv run alembic revision --autogenerate -m "Add battery to location_history"
 
 Read the generated file before committing it: Alembic sees a renamed column as one dropped and one added, which loses its data. If a migration changes existing rows, add a test that inserts rows at the previous revision, upgrades, and checks them. The end-to-end tests fail if the models and migrations disagree.
 
-The app runs new migrations when it starts, so deploying is enough. Only `main` is deployed: `vercel.json` turns off Vercel's previews of other branches, which could otherwise migrate the production database. A migration that fails is rolled back and stops the app from starting.
+The app runs new migrations when it starts, so deploying is enough. Only `main` is deployed: `vercel.json` turns off Vercel's previews of other branches, which could otherwise migrate the production database. Its `ignoreCommand` also skips a deploy when nothing the app uses has changed since the last one, such as only docs, tests or Claude Code settings. A migration that fails is rolled back and stops the app from starting.
 
 ## Test
 

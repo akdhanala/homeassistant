@@ -42,7 +42,28 @@
           {
             "type": "command",
             "if": "Bash(git commit *)",
-            "command": "\"${CLAUDE_PROJECT_DIR}\"/.claude/hooks/pre-commit-e2e.sh",
+            "command": "\"${CLAUDE_PROJECT_DIR}\"/.claude/hooks/pre-commit-unit.sh",
+            "timeout": 900,
+            "onFailure": "block"
+          },
+          {
+            "type": "command",
+            "if": "Bash(gh pr *)",
+            "command": "\"${CLAUDE_PROJECT_DIR}\"/.claude/hooks/pre-pr-plan.sh",
+            "timeout": 60,
+            "onFailure": "block"
+          },
+          {
+            "type": "command",
+            "if": "Bash(gh pr *)",
+            "command": "\"${CLAUDE_PROJECT_DIR}\"/.claude/hooks/pre-pr-e2e.sh",
+            "timeout": 900,
+            "onFailure": "block"
+          },
+          {
+            "type": "command",
+            "if": "Bash(git push *)",
+            "command": "\"${CLAUDE_PROJECT_DIR}\"/.claude/hooks/pre-pr-e2e.sh push",
             "timeout": 900,
             "onFailure": "block"
           }
