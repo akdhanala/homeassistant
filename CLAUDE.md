@@ -19,12 +19,13 @@ The project uses [uv](https://docs.astral.sh/uv/) (`uv.lock`) and Python 3.14 (`
 
 ## Querying the data
 
-To see how the real data behaves, query it with the `homeassistant-db` MCP server's `execute_sql` tool (Postgres SQL, at most 200 rows). It can read only these views, defined in `app/migrations/versions` (`0003`, `0004` and `0007`):
+To see how the real data behaves, query it with the `homeassistant-db` MCP server's `execute_sql` tool (Postgres SQL, at most 200 rows). It can read only these views, defined in `app/migrations/versions` (`0003`, `0004`, `0007` and `0009`):
 
 - `claude.locations`: phone fixes without coordinates; `meters_from_previous` is the distance from the same phone's previous fix.
 - `claude.transactions`: bank transactions without amounts, merchants or IDs; `raw_fields` names the Plaid fields that have a value.
 - `claude.plaid_sync`: when each bank last synced.
 - `claude.place_clusters`: the areas around the phones' recent locations whose places are loaded, without where they are.
 - `claude.places`: one row per loaded place, with only the `cluster_id` it belongs to.
+- `claude.wallet_transactions`: Apple Wallet taps; `raw_fields` names the fields the shortcut sent that have a value, never the values.
 
 If you need something the views leave out, ask the user. Never get it another way, such as with the database URL in `.env`.
