@@ -77,8 +77,11 @@ def test_reach_is_the_accuracy_but_at_least_500_m(accuracy, expected):
 
 def test_distance_is_from_the_nearest_fix_within_reach():
     # 600 m from the first, which only reaches 500, and 900 m from the second.
-    assert found([place("a", 600)], [fix(0), fix(1500, accuracy=1000)]) == [("a", 900)]
-    assert found([place("a", 600)], [fix(0), fix(1500, accuracy=1000), fix(700)]) == [("a", 100)]
+    fixes = [fix(0), fix(1500, accuracy=1000), fix(700)]
+    assert found([place("a", 600)], fixes[:2]) == [("a", 900)]
+    assert found([place("a", 600)], fixes) == [("a", 100)]
+    assert within_reach([place("a", 600)], fixes[:2])[0].fix is fixes[1]
+    assert within_reach([place("a", 600)], fixes)[0].fix is fixes[2]
 
 
 def test_nothing_is_near_without_fixes_or_places():
