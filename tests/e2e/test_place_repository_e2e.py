@@ -22,7 +22,7 @@ EAST = box(10, 0, 20, 10)
 
 @pytest.fixture
 def session(db, database_url):
-    db.execute("TRUNCATE places, place_clusters")
+    db.execute("TRUNCATE places, place_clusters, credit_card_reports")
     with Session(make_engine(database_url)) as session:
         yield session
 
@@ -86,6 +86,19 @@ def test_clean_up_keeps_only_places_in_a_remaining_or_missing_area(session, db):
     assert clean_up([], []) == ([1, 2], ["r1", "r2"])
     assert clean_up(["r1"], []) == ([2], ["r2"])
     assert clean_up(["r2"], []) == ([], [])
+
+
+def test_clean_up_keeps_places_that_reports_link_to(session, db):
+    save(session, "r1", place(1), place(2))
+    db.execute(
+        "INSERT INTO credit_card_reports (transaction_id, place_id) VALUES ('t1', %s), ('t2', NULL)",
+        [UUID(int=1)],
+    )
+    with session.begin():
+        repository = PlaceRepository(session)
+        repository.clean_up([c.id for c in repository.clusters()], [])
+    assert db.execute("SELECT id FROM places").fetchall() == [(UUID(int=1),)]
+    assert db.execute("SELECT count(*) FROM place_clusters").fetchone() == (0,)
 
 
 def test_recent_coordinates(session, db):

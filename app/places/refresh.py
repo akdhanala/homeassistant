@@ -10,6 +10,7 @@ import time
 import traceback
 
 from shapely import Polygon
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import db
@@ -66,13 +67,16 @@ def refresh_cluster(session: Session, overture: Overture, area: Polygon) -> int:
 
 def refresh(session: Session, overture: Overture, days: int, deadline: float) -> bool:
     """Load the places around the last `days` days' locations that aren't already
-    loaded from this release, then delete the others.
+    loaded from this release, then delete the others. If that all succeeds, save when
+    it started, so that charges synced before then can be reported on.
 
     Returns False if any cluster failed or time ran out. The next run picks up
     those that are left. Raises, having changed nothing, if it can't tell which
     clusters to have.
     """
     with session.begin():
+        # By the database's clock, like the time each transaction was synced.
+        started_at = session.scalar(select(func.now()))
         coordinates = LocationRepository(session).recent_coordinates(days)
         stored = PlaceRepository(session).clusters()
     areas = plan_areas(coordinates, {c.id: c.area for c in stored if c.release == overture.release})
@@ -97,7 +101,10 @@ def refresh(session: Session, overture: Overture, days: int, deadline: float) ->
     # Keep what an area that failed would have replaced.
     retired = [i for i, area in old.items() if not any(area.intersects(m) for m in missing)]
     with session.begin():
-        PlaceRepository(session).clean_up(retired, missing)
+        places = PlaceRepository(session)
+        places.clean_up(retired, missing)
+        if not missing:
+            places.save_refresh(started_at)
     log.info("Deleted %d clusters", len(retired))
     return not missing
 

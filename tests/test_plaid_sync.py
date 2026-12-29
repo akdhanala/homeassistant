@@ -113,7 +113,10 @@ def test_deadline_stops_before_the_next_page():
 
 
 def test_to_row():
-    row = plaid_sync.to_row(txn("t1", authorized_date="2026-11-30"))
+    row = plaid_sync.to_row(txn(
+        "t1", authorized_date="2026-11-30", website="coffee.example", pending_transaction_id="t0",
+        location={"address": "1 Main St", "city": "Denver", "region": "CO", "postal_code": "80202"},
+    ))
     raw = row.pop("raw")
     assert row == {
         "transaction_id": "t1",
@@ -128,6 +131,11 @@ def test_to_row():
         "category_detail": "FOOD_AND_DRINK_COFFEE",
         "pending": False,
         "payment_channel": "in store",
+        "street": "1 Main St",
+        "city": "Denver",
+        "postcode": "80202",
+        "website": "coffee.example",
+        "pending_transaction_id": "t0",
     }
     assert raw["transaction_id"] == "t1"
 
@@ -137,6 +145,12 @@ def test_to_row_without_category_or_iso_currency():
         "t1", personal_finance_category=None, iso_currency_code=None, unofficial_currency_code="BTC",
     ))
     assert (row["category"], row["category_detail"], row["currency"]) == (None, None, "BTC")
+
+
+def test_to_row_without_a_location_website_or_pending_charge():
+    row = plaid_sync.to_row(txn("t1"))
+    columns = ("street", "city", "postcode", "website", "pending_transaction_id")
+    assert [row[column] for column in columns] == [None] * 5
 
 
 @pytest.fixture

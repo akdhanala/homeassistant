@@ -5,7 +5,7 @@ that belong to it.
 """
 
 import datetime as dt
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
@@ -14,7 +14,6 @@ from sqlalchemy.orm import Session
 from tzfpy import get_tz
 
 from app.models import BankTransaction, LocationHistory, Place
-from app.repositories.credit_card_reports import CreditCardReportRepository
 from app.repositories.locations import LocationRepository
 from app.repositories.places import PlaceRepository
 from app.utils import meters_between
@@ -30,16 +29,8 @@ MOST_BEHIND = dt.timedelta(hours=12)
 @dataclass(frozen=True)
 class NearbyPlace:
     place: Place
-    meters: float  # from the nearest fix that it's within reach of
-
-
-def transactions_to_report(session: Session) -> list[BankTransaction]:
-    """The transactions without a report that we'd report on, oldest first.
-
-    Online ones are left out for now, as where the phones were says little about them.
-    """
-    unreported = CreditCardReportRepository(session).unreported_transactions()
-    return [t for t in unreported if t.payment_channel != "online"]
+    fix: LocationHistory  # the nearest one that it's within reach of
+    meters: float  # from that fix
 
 
 def local_date(fix: LocationHistory) -> dt.date:
@@ -75,7 +66,7 @@ def locations_by_date(
 
 
 def within_reach(
-    places: Collection[Place], fixes: Collection[LocationHistory]
+    places: Collection[Place], fixes: Sequence[LocationHistory]
 ) -> list[NearbyPlace]:
     """The places within reach of any of the fixes, nearest first."""
     if not places or not fixes:
@@ -86,13 +77,13 @@ def within_reach(
     meters = meters_between(*place_points.T[:, :, None], *fix_points.T)
     # A place can be nearest to a fix that it's out of reach of, so ignore those.
     meters[meters > [reach(fix) for fix in fixes]] = np.inf
-    nearest = meters.min(axis=1).tolist()
-    nearby = [NearbyPlace(p, m) for p, m in zip(places, nearest) if m < np.inf]
+    nearest = zip(places, meters.argmin(axis=1), meters.min(axis=1).tolist())
+    nearby = [NearbyPlace(p, fixes[i], m) for p, i, m in nearest if m < np.inf]
     return sorted(nearby, key=lambda n: n.meters)
 
 
 def pois_by_date(
-    session: Session, locations: Mapping[dt.date, Collection[LocationHistory]]
+    session: Session, locations: Mapping[dt.date, Sequence[LocationHistory]]
 ) -> dict[dt.date, list[NearbyPlace]]:
     """The places that aren't closed within reach of each date's fixes, nearest first."""
     places = PlaceRepository(session)

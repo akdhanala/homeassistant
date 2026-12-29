@@ -2,12 +2,11 @@
 they say otherwise, where a degree is about 111 km both ways."""
 
 from datetime import date, datetime
-from unittest.mock import patch
 
 import pytest
 
-from app.models import BankTransaction, LocationHistory, Place
-from app.reporting.nearby import local_date, transactions_to_report, within_reach
+from app.models import LocationHistory, Place
+from app.reporting.nearby import local_date, within_reach
 from app.utils import METERS_PER_DEGREE
 
 
@@ -29,15 +28,6 @@ def place(name, meters_east):
 
 def found(places, fixes):
     return [(n.place.name, round(n.meters)) for n in within_reach(places, fixes)]
-
-
-def test_online_transactions_are_not_reported():
-    channels = ["in store", "online", "other", None]
-    unreported = [BankTransaction(payment_channel=channel) for channel in channels]
-    with patch("app.reporting.nearby.CreditCardReportRepository") as repository:
-        repository.return_value.unreported_transactions.return_value = unreported
-        found = transactions_to_report(None)
-    assert [t.payment_channel for t in found] == ["in store", "other", None]
 
 
 @pytest.mark.parametrize(
@@ -77,8 +67,11 @@ def test_reach_is_the_accuracy_but_at_least_500_m(accuracy, expected):
 
 def test_distance_is_from_the_nearest_fix_within_reach():
     # 600 m from the first, which only reaches 500, and 900 m from the second.
-    assert found([place("a", 600)], [fix(0), fix(1500, accuracy=1000)]) == [("a", 900)]
-    assert found([place("a", 600)], [fix(0), fix(1500, accuracy=1000), fix(700)]) == [("a", 100)]
+    fixes = [fix(0), fix(1500, accuracy=1000), fix(700)]
+    assert found([place("a", 600)], fixes[:2]) == [("a", 900)]
+    assert found([place("a", 600)], fixes) == [("a", 100)]
+    assert within_reach([place("a", 600)], fixes[:2])[0].fix is fixes[1]
+    assert within_reach([place("a", 600)], fixes)[0].fix is fixes[2]
 
 
 def test_nothing_is_near_without_fixes_or_places():

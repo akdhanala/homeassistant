@@ -14,7 +14,7 @@ pytestmark = pytest.mark.e2e
 PRE_ALEMBIC_SCHEMA = Path(__file__).with_name("pre_alembic_schema.sql").read_text()
 TABLES = {
     "alembic_version", "credit_card_reports", "location_history", "place_clusters", "places",
-    "plaid_sync", "transactions",
+    "places_refresh", "plaid_sync", "transactions",
 }
 
 
@@ -86,6 +86,47 @@ def test_payment_channel_is_filled_from_raw(engine):
     assert after == before
 
 
+def test_plaid_fields_are_filled_from_raw(engine):
+    location = '{"address": "1 Main St", "city": "Denver", "postal_code": "80202", "lat": 1}'
+    raws = [
+        f'{{"location": {location}, "website": "a.example", "pending_transaction_id": "t0"}}',
+        '{"location": {"address": null, "city": "Denver"}, "website": null}',
+        '{"location": null}',
+        "{}",
+    ]
+    upgrade(engine, "0007")
+    with engine.begin() as conn:
+        for number, raw in enumerate(raws):
+            conn.execute(
+                text(
+                    "INSERT INTO transactions"
+                    " (transaction_id, alias, account_id, date, amount, name, pending, raw, updated_at)"
+                    " VALUES (:id, 'chase', 'acct', '2026-12-01', 1, 'SHOP', false,"
+                    " CAST(:raw AS jsonb), 'epoch')"
+                ),
+                {"id": f"t{number + 1}", "raw": raw},
+            )
+    select = text("SELECT * FROM transactions ORDER BY transaction_id")
+
+    def rows():
+        with engine.connect() as conn:
+            return [dict(row) for row in conn.execute(select).mappings()]
+
+    before = rows()
+    upgrade(engine, "0008")
+    after = rows()
+    columns = ("street", "city", "postcode", "website", "pending_transaction_id")
+    assert [[row.pop(column) for column in columns] for row in after] == [
+        ["1 Main St", "Denver", "80202", "a.example", "t0"],
+        [None, "Denver", None, None, None],
+        [None] * 5,
+        [None] * 5,
+    ]
+    assert after == before  # including updated_at
+    command.downgrade(alembic_config(engine), "0007")
+    assert rows() == before
+
+
 def test_switching_from_cities_to_clusters_and_back_empties_places(engine):
     one = "'00000000-0000-0000-0000-000000000001'"
 
@@ -110,6 +151,38 @@ def test_switching_from_cities_to_clusters_and_back_empties_places(engine):
     command.downgrade(alembic_config(engine), "0006")
     assert count_places() == 0
     run(*add_city_and_place)
+
+
+def test_reports_survive_the_switch_to_links_and_back(engine):
+    def rows(columns):
+        with engine.connect() as conn:
+            select = f"SELECT {columns} FROM credit_card_reports ORDER BY transaction_id"
+            return conn.execute(text(select)).all()
+
+    upgrade(engine, "0007")
+    with engine.begin() as conn:
+        conn.execute(text(
+            "INSERT INTO credit_card_reports (transaction_id, location_ids, decision, reason)"
+            " VALUES ('t1', '{1,2}', 'ok', 'Home'), ('t2', '{}', 'suspected', NULL)"
+        ))
+    upgrade(engine, "0008")
+    kept = "transaction_id, decision, reason, location_id, place_id"
+    assert rows(kept) == [("t1", "ok", "Home", None, None), ("t2", "suspected", None, None, None)]
+    with engine.begin() as conn:
+        conn.execute(text(
+            "INSERT INTO location_history (id, username, latitude, longitude, recorded_at)"
+            " OVERRIDING SYSTEM VALUE VALUES (5, 'alice', 0, 0, now())"
+        ))
+        conn.execute(text(
+            "INSERT INTO places (id, latitude, longitude)"
+            " VALUES ('00000000-0000-0000-0000-000000000001', 0, 0)"
+        ))
+        conn.execute(text(
+            "UPDATE credit_card_reports SET location_id = 5,"
+            " place_id = '00000000-0000-0000-0000-000000000001' WHERE transaction_id = 't1'"
+        ))
+    command.downgrade(alembic_config(engine), "0007")
+    assert rows("transaction_id, location_ids") == [("t1", [5]), ("t2", [])]
 
 
 def test_downgrade_restores_the_view_and_drops_the_column(engine):

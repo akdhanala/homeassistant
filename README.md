@@ -38,7 +38,7 @@ Uvicorn listens on `127.0.0.1` so it's reachable only through the proxy.
 
 ### Bank transactions (Plaid)
 
-Transactions from linked banks are pulled with Plaid's [`/transactions/sync`](https://plaid.com/docs/api/products/transactions/#transactionssync) into the `transactions` table. This is optional: with `PLAID_ACCESS_TOKENS` unset, nothing syncs.
+Transactions from linked banks are pulled with Plaid's [`/transactions/sync`](https://plaid.com/docs/api/products/transactions/#transactionssync) into the `transactions` table. The fields the app uses have their own columns, and `raw` has all that Plaid sent. This is optional: with `PLAID_ACCESS_TOKENS` unset, nothing syncs.
 
 1. Install the [Plaid CLI](https://plaid.com/docs/resources/cli/) (`brew install plaid/plaid-cli/plaid`), then run `plaid login`. Get Production keys with `plaid trial`, which is free for up to 10 banks.
 2. Link each bank with `plaid link --products transactions`. This gives 90 days of history.
@@ -82,7 +82,7 @@ Amounts use Plaid's sign, so positive means money out of the account.
 
 ### Places
 
-A schedule in `vercel.json` calls `POST /places-refresh` daily at 09:00 UTC, also with `CRON_SECRET`. It fills the `places` table with the shops, restaurants and other places that [Overture Maps](https://docs.overturemaps.org/guides/places/) lists around the phones' recent locations, and deletes the others. Overture is free and needs no account.
+A schedule in `vercel.json` calls `POST /places-refresh` daily at 09:00 UTC, also with `CRON_SECRET`. It fills the `places` table with the shops, restaurants and other places that [Overture Maps](https://docs.overturemaps.org/guides/places/) lists around the phones' recent locations, and deletes the others, except those that a [credit card report](#credit-card-reports) links to. Overture is free and needs no account.
 
 Locations up to 2.5 km apart are grouped into a cluster, and each cluster gets the smallest box, at any angle, that holds it plus 500 m on every side. Boxes that overlap are combined into one area, so no place is loaded twice. The areas are stored in `place_clusters`.
 
@@ -92,7 +92,14 @@ Overture releases new data monthly, so most runs load only clusters that are new
 
 ### Credit card reports
 
-Another schedule calls `POST /reporting/creditcard` daily at 12:00 UTC, also with `CRON_SECRET`. The endpoint does nothing yet.
+Another schedule calls `POST /reporting/creditcard` daily at 12:00 UTC, also with `CRON_SECRET`. It gives each transaction that has none yet, and was synced before the last successful [places refresh](#places), a report in `credit_card_reports`, with a decision, a reason and, if a place matched, links to the place (`place_id`) and to the phone location nearest it (`location_id`). The first rule that matches decides:
+
+1. An online purchase is `suspected`.
+2. If the bank gives the charge's full address (street, city and postcode), that decides it: `ok` if a place near a phone on the day the charge was authorized has exactly that address, otherwise `suspected`. Case, accents, punctuation, the last four digits of a ZIP+4 and common street abbreviations, such as "St" for "Street", don't matter. A partial address is ignored.
+3. If the merchant's name or website matches a place near a phone that day, it's `ok`. If there's no merchant name, the bank's own text for the charge is used.
+4. Anything else is `suspected`, including charges from days without phone locations.
+
+A report is final: a charge isn't checked again when it posts or when more locations arrive. So a run leaves out charges added or changed since the last successful places refresh started, as the places near them may not be loaded yet. A later run reports on those. If the refresh keeps failing, new charges get no reports until it succeeds.
 
 ## Change the database
 

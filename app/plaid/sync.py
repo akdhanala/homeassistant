@@ -97,6 +97,11 @@ def to_row(t: Transaction) -> dict:
         "category_detail": pfc.detailed if pfc else None,
         "pending": t.pending,
         "payment_channel": t.payment_channel,
+        "street": t.location.address,
+        "city": t.location.city,
+        "postcode": t.location.postal_code,
+        "website": t.website,
+        "pending_transaction_id": t.pending_transaction_id,
         "raw": t.model_dump(mode="json"),
     }
 

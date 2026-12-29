@@ -7,7 +7,9 @@ from enum import StrEnum
 from uuid import UUID
 
 from shapely import Polygon
-from sqlalchemy import BigInteger, DateTime, Double, Enum, Index, Numeric, Text, func
+from sqlalchemy import (
+    BigInteger, CheckConstraint, DateTime, Double, Enum, ForeignKey, Index, Numeric, Text, func, true,
+)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import UserDefinedType
@@ -121,6 +123,14 @@ class BankTransaction(Base):
     pending: Mapped[bool]
     # "in store", "online" or "other".
     payment_channel: Mapped[str | None]
+    # Where the purchase was made, if the bank says; mostly for large chains.
+    street: Mapped[str | None]
+    city: Mapped[str | None]
+    postcode: Mapped[str | None]
+    website: Mapped[str | None]  # the merchant's
+    # For a posted charge, the ID it had while pending.
+    pending_transaction_id: Mapped[str | None]
+    # All that Plaid sent. Give a field its own column if the app needs it.
     raw: Mapped[dict] = mapped_column(JSONB)
     updated_at: Mapped[dt.datetime] = mapped_column(server_default=func.now())
 
@@ -132,17 +142,20 @@ class Decision(StrEnum):
 
 
 class CreditCardReport(Base):
-    """Where the phones were around a charge, and whether it looks like ours.
-    At most one per charge."""
+    """Whether a charge looks like ours, and why. At most one per charge."""
 
     __tablename__ = "credit_card_reports"
+    # Postgres looks for reports of each place that's deleted.
+    __table_args__ = (Index("credit_card_reports_place_id", "place_id"),)
 
     # Not a foreign key, because Plaid replaces a pending transaction when the
     # charge posts, and the report should outlive it. The posted one then has
-    # this ID in raw->>'pending_transaction_id'.
+    # this ID in pending_transaction_id.
     transaction_id: Mapped[str] = mapped_column(primary_key=True)
-    # The location_history rows considered; empty if no phone reported.
-    location_ids: Mapped[list[int]] = mapped_column(ARRAY(BigInteger))
+    # The place that a rule matched, and the phone location nearest it; NULL if none
+    # did. The places refresh keeps places that are linked here.
+    location_id: Mapped[int | None] = mapped_column(ForeignKey("location_history.id"))
+    place_id: Mapped[UUID | None] = mapped_column(ForeignKey("places.id"))
     decision: Mapped[Decision] = mapped_column(
         Enum(
             Decision,
@@ -172,13 +185,24 @@ class PlaceCluster(Base):
     refreshed_at: Mapped[dt.datetime] = mapped_column(server_default=func.now())
 
 
+class PlacesRefresh(Base):
+    """The last places refresh that fully succeeded. At most one row."""
+
+    __tablename__ = "places_refresh"
+    __table_args__ = (CheckConstraint("only_row", name="places_refresh_only_row"),)
+
+    only_row: Mapped[bool] = mapped_column(primary_key=True, server_default=true())
+    # Just before it read the phones' locations.
+    started_at: Mapped[dt.datetime]
+
+
 class Place(Base):
     """Places, such as shops and restaurants, from Overture Maps, inside the
     areas in place_clusters.
 
-    One that Overture drops stays, but an area's places are all deleted once no
-    phone has been there recently. So copy what you need from a place instead of
-    pointing a foreign key at it.
+    One that Overture drops stays, but an area's places are deleted once no phone
+    has been there recently, except those that a credit card report links to. Before
+    pointing another foreign key here, make PlaceRepository.clean_up keep its places too.
 
     See https://docs.overturemaps.org/schema/reference/places/place/. NULL means
     Overture doesn't say.

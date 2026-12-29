@@ -106,7 +106,7 @@ def test_transactions_name_the_raw_fields_that_have_a_value(db):
 
 
 def test_each_place_has_one_cluster_worked_out_from_its_coordinates(db):
-    db.execute("TRUNCATE places, place_clusters")
+    db.execute("TRUNCATE places, place_clusters, credit_card_reports")
     db.execute(
         "INSERT INTO place_clusters (id, area, release) VALUES"
         " ('00000000-0000-0000-0000-000000000001', '((0,0),(4,0),(4,2),(0,2))', 'r1'),"
