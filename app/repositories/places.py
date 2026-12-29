@@ -9,13 +9,15 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.models import Place, PlaceCluster, PolygonType
+from app.models import CreditCardReport, Place, PlaceCluster, PolygonType
 from app.utils import EARTH_RADIUS_M
 
 
 COLUMNS = [c.name for c in Place.__table__.columns]
 # The temporary table that save_cluster fills.
 NEW_PLACES = table("new_places", *(column(name) for name in COLUMNS))
+# Any number that no other advisory lock uses.
+LINKS_LOCK = 32
 
 
 def _inside(area) -> ColumnElement[bool]:
@@ -40,6 +42,14 @@ class PlaceRepository:
 
     def __init__(self, session: Session):
         self.session = session
+
+    def lock_links(self) -> None:
+        """Until this transaction ends, make any other that calls this wait.
+
+        Call it before reading places to link to, so that `clean_up` can't delete
+        them before the links are saved.
+        """
+        self.session.execute(select(func.pg_advisory_xact_lock(LINKS_LOCK)))
 
     def clusters(self) -> list[PlaceCluster]:
         """Every loaded cluster, detached from the session."""
@@ -93,11 +103,14 @@ class PlaceRepository:
         """Delete the `retired` clusters, then the places in no cluster's area.
 
         `missing` are areas that should have been loaded but weren't. Places in
-        those stay.
+        those stay, as do those that a credit card report links to.
         """
+        self.lock_links()
         self.session.execute(delete(PlaceCluster).where(PlaceCluster.id.in_(retired)))
         wanted = or_(
-            exists().where(_inside(PlaceCluster.area)), *(_inside(area) for area in missing)
+            exists().where(_inside(PlaceCluster.area)),
+            exists().where(CreditCardReport.place_id == Place.id),
+            *(_inside(area) for area in missing),
         )
         self.session.execute(
             delete(Place).where(not_(wanted)).execution_options(synchronize_session=False)

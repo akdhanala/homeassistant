@@ -82,7 +82,7 @@ Amounts use Plaid's sign, so positive means money out of the account.
 
 ### Places
 
-A schedule in `vercel.json` calls `POST /places-refresh` daily at 09:00 UTC, also with `CRON_SECRET`. It fills the `places` table with the shops, restaurants and other places that [Overture Maps](https://docs.overturemaps.org/guides/places/) lists around the phones' recent locations, and deletes the others. Overture is free and needs no account.
+A schedule in `vercel.json` calls `POST /places-refresh` daily at 09:00 UTC, also with `CRON_SECRET`. It fills the `places` table with the shops, restaurants and other places that [Overture Maps](https://docs.overturemaps.org/guides/places/) lists around the phones' recent locations, and deletes the others, except those that a [credit card report](#credit-card-reports) links to. Overture is free and needs no account.
 
 Locations up to 2.5 km apart are grouped into a cluster, and each cluster gets the smallest box, at any angle, that holds it plus 500 m on every side. Boxes that overlap are combined into one area, so no place is loaded twice. The areas are stored in `place_clusters`.
 

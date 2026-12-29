@@ -153,7 +153,7 @@ class CreditCardReport(Base):
     # this ID in pending_transaction_id.
     transaction_id: Mapped[str] = mapped_column(primary_key=True)
     # The place that a rule matched, and the phone location nearest it; NULL if none
-    # did.
+    # did. The places refresh keeps places that are linked here.
     location_id: Mapped[int | None] = mapped_column(ForeignKey("location_history.id"))
     place_id: Mapped[UUID | None] = mapped_column(ForeignKey("places.id"))
     decision: Mapped[Decision] = mapped_column(
@@ -200,9 +200,9 @@ class Place(Base):
     """Places, such as shops and restaurants, from Overture Maps, inside the
     areas in place_clusters.
 
-    One that Overture drops stays, but an area's places are all deleted once no
-    phone has been there recently. So copy what you need from a place instead of
-    pointing a foreign key at it.
+    One that Overture drops stays, but an area's places are deleted once no phone
+    has been there recently, except those that a credit card report links to. Before
+    pointing another foreign key here, make PlaceRepository.clean_up keep its places too.
 
     See https://docs.overturemaps.org/schema/reference/places/place/. NULL means
     Overture doesn't say.

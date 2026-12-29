@@ -88,6 +88,19 @@ def test_clean_up_keeps_only_places_in_a_remaining_or_missing_area(session, db):
     assert clean_up(["r2"], []) == ([], [])
 
 
+def test_clean_up_keeps_places_that_reports_link_to(session, db):
+    save(session, "r1", place(1), place(2))
+    db.execute(
+        "INSERT INTO credit_card_reports (transaction_id, place_id) VALUES ('t1', %s), ('t2', NULL)",
+        [UUID(int=1)],
+    )
+    with session.begin():
+        repository = PlaceRepository(session)
+        repository.clean_up([c.id for c in repository.clusters()], [])
+    assert db.execute("SELECT id FROM places").fetchall() == [(UUID(int=1),)]
+    assert db.execute("SELECT count(*) FROM place_clusters").fetchone() == (0,)
+
+
 def test_recent_coordinates(session, db):
     db.cursor().executemany(
         "INSERT INTO location_history (username, latitude, longitude, recorded_at)"
