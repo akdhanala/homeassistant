@@ -1,0 +1,10 @@
+*.md
+.claude
+tests
+.gitignore
+.worktreeinclude
+.mcp.json
+dbhub.toml
+*.code-workspace
+LICENSE
+.deployignore
