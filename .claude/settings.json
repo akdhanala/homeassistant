@@ -23,7 +23,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv sync --locked --quiet",
+            "command": "uv sync --directory backend --locked --quiet",
             "timeout": 600
           }
         ]
