@@ -15,11 +15,11 @@ If you are the session the user is talking to, you are the orchestrator: split t
 
 ## Commands
 
-The project uses [uv](https://docs.astral.sh/uv/) (`uv.lock`) and Python 3.14 (`.python-version`).
+The backend is in `backend/` and the frontend, a placeholder for now, in `frontend/`. The backend uses [uv](https://docs.astral.sh/uv/) (`uv.lock`) and Python 3.14 (`.python-version`); run `uv` from `backend/`.
 
 ## Querying the data
 
-To see how the real data behaves, query it with the `homeassistant-db` MCP server's `execute_sql` tool (Postgres SQL, at most 200 rows). It can read only these views, defined in `app/migrations/versions` (`0003`, `0004`, `0007` and `0009`):
+To see how the real data behaves, query it with the `homeassistant-db` MCP server's `execute_sql` tool (Postgres SQL, at most 200 rows). It can read only these views, defined in `backend/app/migrations/versions` (`0003`, `0004`, `0007` and `0009`):
 
 - `claude.locations`: phone fixes without coordinates; `meters_from_previous` is the distance from the same phone's previous fix.
 - `claude.transactions`: bank transactions without amounts, merchants or IDs; `raw_fields` names the Plaid fields that have a value.

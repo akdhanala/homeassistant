@@ -4,6 +4,7 @@
     { "path": "/tmp/vscode-homeassistant", "name": "tmp" }
   ],
   "settings": {
+    "python.defaultInterpreterPath": "${workspaceFolder:project}/backend/.venv/bin/python",
     "terminal.integrated.env.linux": { "WORKSPACE_TMP": "/tmp/vscode-homeassistant" },
     "terminal.integrated.env.osx":   { "WORKSPACE_TMP": "/tmp/vscode-homeassistant" },
     "terminal.integrated.hideOnStartup": "always",
