@@ -1,5 +1,6 @@
 import math
 from collections.abc import Collection, Iterable
+from datetime import datetime
 from uuid import UUID, uuid4
 
 from shapely import Polygon
@@ -9,7 +10,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.models import CreditCardReport, Place, PlaceCluster, PolygonType
+from app.models import CreditCardReport, Place, PlaceCluster, PlacesRefresh, PolygonType
 from app.utils import EARTH_RADIUS_M
 
 
@@ -38,7 +39,8 @@ def _in_box_around(latitude: float, longitude: float, meters: float) -> ColumnEl
 
 
 class PlaceRepository:
-    """The `places` table, and `place_clusters`, the areas they're loaded for."""
+    """The `places` table, `place_clusters`, the areas they're loaded for, and
+    `places_refresh`, when they were last refreshed."""
 
     def __init__(self, session: Session):
         self.session = session
@@ -50,6 +52,18 @@ class PlaceRepository:
         them before the links are saved.
         """
         self.session.execute(select(func.pg_advisory_xact_lock(LINKS_LOCK)))
+
+    def last_refresh(self) -> datetime | None:
+        """When the last refresh that fully succeeded started, if one has."""
+        return self.session.scalar(select(PlacesRefresh.started_at))
+
+    def save_refresh(self, started_at: datetime) -> None:
+        stmt = insert(PlacesRefresh).values(started_at=started_at)
+        self.session.execute(
+            stmt.on_conflict_do_update(
+                index_elements=[PlacesRefresh.only_row], set_={"started_at": started_at}
+            )
+        )
 
     def clusters(self) -> list[PlaceCluster]:
         """Every loaded cluster, detached from the session."""

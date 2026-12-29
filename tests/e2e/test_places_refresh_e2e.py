@@ -54,6 +54,10 @@ def places(db):
     return [i.int for (i,) in db.execute("SELECT id FROM places ORDER BY id").fetchall()]
 
 
+def last_refresh(db):
+    return db.execute("SELECT started_at FROM places_refresh").fetchall()
+
+
 def failing_near(point):
     """Make downloads of a box that holds this point fail."""
     load = Overture.load_places
@@ -124,6 +128,35 @@ def test_clusters_outside_the_lookback_are_deleted(db, run):
     db.execute("TRUNCATE location_history, credit_card_reports")
     assert run()
     assert (clusters(db), places(db)) == ({}, [])
+
+
+def test_only_a_successful_refresh_saves_when_it_started(db, run):
+    visit(db, EAST)
+    with failing_near(EAST):
+        assert not run()
+    assert last_refresh(db) == []
+
+    before = db.execute("SELECT now()").fetchone()
+    loaded = []
+
+    def load_places(self, box, load=Overture.load_places):
+        loaded.append(db.execute("SELECT clock_timestamp()").fetchone())
+        return load(self, box)
+
+    with patch.object(Overture, "load_places", load_places):
+        assert run()
+    first = last_refresh(db)
+    assert before < first[0] < loaded[0]
+
+    # Nothing new to load.
+    assert run()
+    second = last_refresh(db)
+    assert len(second) == 1 and second > first
+
+    visit(db, WEST)
+    with failing_near(WEST):
+        assert not run()
+    assert last_refresh(db) == second
 
 
 def test_one_failing_cluster_does_not_stop_the_others(db, run):
