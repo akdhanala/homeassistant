@@ -9,11 +9,11 @@
       "mcp__homeassistant-db__search_objects"
     ],
     "deny": [
-      "Bash(uv run --env-file .env *)",
-      "Read(./.env)",
-      "Read(./.env.*)",
-      "Edit(./.env)",
-      "Edit(./.env.*)"
+      "Bash(uv run *.env *)",
+      "Read(//**/.env)",
+      "Read(//**/.env.*)",
+      "Edit(//**/.env)",
+      "Edit(//**/.env.*)"
     ]
   },
   "hooks": {
