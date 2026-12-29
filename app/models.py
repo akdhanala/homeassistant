@@ -135,6 +135,20 @@ class BankTransaction(Base):
     updated_at: Mapped[dt.datetime] = mapped_column(server_default=func.now())
 
 
+class WalletTransaction(Base):
+    """Apple Wallet taps sent by an iOS shortcut. A tap isn't always a charge: the
+    shortcut may also run for a declined payment."""
+
+    __tablename__ = "wallet_transactions"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    username: Mapped[str]
+    received_at: Mapped[dt.datetime] = mapped_column(server_default=func.now())
+    # What the shortcut sent, which can include where the phone was. app/routers/wallet.py
+    # replaces the few values that jsonb can't hold.
+    raw: Mapped[dict] = mapped_column(JSONB)
+
+
 class Decision(StrEnum):
     SUSPECTED = "suspected"
     OK = "ok"

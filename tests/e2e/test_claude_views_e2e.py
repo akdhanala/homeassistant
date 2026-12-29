@@ -32,6 +32,7 @@ COLUMNS = {
     "place_clusters": {"id", "release", "refreshed_at"},
     # Not where or what a place is, which would show where the phones were.
     "places": {"cluster_id"},
+    "wallet_transactions": {"id", "username", "received_at", "raw_fields"},
 }
 
 
@@ -105,6 +106,22 @@ def test_transactions_name_the_raw_fields_that_have_a_value(db):
     ]
 
 
+def test_wallet_transactions_name_the_raw_fields_but_not_their_values(db):
+    raw = {
+        "amount": "$4.50",
+        "merchant": "",
+        "card": None,
+        "latitude": 48.85,
+        "location": {"latitude": 48.85, "street": "Rue Cler", "city": ""},
+        "input": {},
+    }
+    db.execute("TRUNCATE wallet_transactions")
+    db.execute("INSERT INTO wallet_transactions (username, raw) VALUES ('alice', %s)", [Jsonb(raw)])
+    assert db.execute("SELECT username, raw_fields FROM claude.wallet_transactions").fetchall() == [
+        ("alice", ["amount", "latitude", "location.latitude", "location.street"])
+    ]
+
+
 def test_each_place_has_one_cluster_worked_out_from_its_coordinates(db):
     db.execute("TRUNCATE places, place_clusters, credit_card_reports")
     db.execute(
@@ -126,7 +143,7 @@ def test_login_reads_only_the_views(db, reader):
         reader.execute(f"SELECT * FROM claude.{view}")
     for table in (
         "location_history", "transactions", "plaid_sync", "place_clusters", "places",
-        "alembic_version",
+        "wallet_transactions", "alembic_version",
     ):
         with pytest.raises(InsufficientPrivilege):
             reader.execute(f"SELECT * FROM public.{table}")
