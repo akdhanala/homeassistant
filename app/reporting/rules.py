@@ -5,6 +5,7 @@ import unicodedata
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 from typing import NamedTuple
+from urllib.parse import urlsplit
 
 from app.models import BankTransaction, Decision, Place
 from app.reporting.nearby import NearbyPlace
@@ -19,6 +20,10 @@ STREET_ABBREVIATIONS = {
     "north": "n", "south": "s", "east": "e", "west": "w",
     "northeast": "ne", "northwest": "nw", "southeast": "se", "southwest": "sw",
 }
+# The fewest letters that count as a match when they're only part of a name.
+MIN_PARTIAL_LETTERS = 4
+# Sites that many businesses use as their own.
+SHARED_HOSTS = {"facebook.com", "m.facebook.com", "instagram.com", "linktr.ee", "yelp.com"}
 
 
 class Verdict(NamedTuple):
@@ -70,6 +75,26 @@ class LocationRule(Rule):
         ) or Verdict(Decision.SUSPECTED, "Location matches no place near a phone that day")
 
 
+class MerchantNameRule(Rule):
+    """A charge from a merchant with a nearby place's name is ok."""
+
+    def should_run(self, transaction):
+        return not is_online(transaction)
+
+    def decision(self, transaction, nearby):
+        return ok_if_any(nearby, "Merchant name", lambda place: same_name(transaction, place))
+
+
+class WebsiteRule(Rule):
+    """A charge from a merchant with a nearby place's website is ok."""
+
+    def should_run(self, transaction):
+        return not is_online(transaction)
+
+    def decision(self, transaction, nearby):
+        return ok_if_any(nearby, "Website", lambda place: same_website(transaction, place))
+
+
 class DefaultRule(Rule):
     """Anything that no other rule decided is suspected."""
 
@@ -82,7 +107,7 @@ class DefaultRule(Rule):
 
 # The first that gives a verdict decides.
 RULES: tuple[Rule, ...] = (
-    OnlineRule(), LocationRule(), DefaultRule(),
+    OnlineRule(), LocationRule(), MerchantNameRule(), WebsiteRule(), DefaultRule(),
 )
 
 
@@ -131,6 +156,22 @@ def same_location(transaction: BankTransaction, place: Place) -> bool:
     )
 
 
+def same_name(transaction: BankTransaction, place: Place) -> bool:
+    """Whether the merchant's name matches the place's name or brand.
+
+    The bank's own text for the charge can also have a city or other words that
+    match an unrelated place, so it's used only if there's no merchant name.
+    """
+    ours = words(transaction.merchant_name) or words(transaction.name)
+    return any(_names_match(ours, words(theirs)) for theirs in (place.brand, place.name))
+
+
+def same_website(transaction: BankTransaction, place: Place) -> bool:
+    """Whether the merchant's website has the same host as one of the place's."""
+    host = _host(transaction.website)
+    return host is not None and host in map(_host, place.websites or [])
+
+
 def words(text: str | None) -> list[str]:
     """The words in a text, without case, accents or punctuation."""
     decomposed = unicodedata.normalize("NFKD", text or "").casefold()
@@ -139,6 +180,29 @@ def words(text: str | None) -> list[str]:
     return re.findall(r"[^\W_]+", re.sub("['’‘]", "", plain))
 
 
+def _names_match(a: list[str], b: list[str]) -> bool:
+    """Whether they're equal, or one is a run of whole words in the other."""
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    short, long = sorted((" ".join(a), " ".join(b)), key=len)
+    letters = sum(c.isalpha() for c in short)
+    return letters >= MIN_PARTIAL_LETTERS and f" {short} " in f" {long} "
+
+
 def _postcode(postcode: str | None) -> str:
     """Without spaces, or the last four digits of a US ZIP+4."""
     return (postcode or "").split("-")[0].replace(" ", "").casefold()
+
+
+def _host(url: str | None) -> str | None:
+    """The host of a URL, which may lack a scheme, unless businesses share it."""
+    if not url:
+        return None
+    try:
+        host = urlsplit(url if "//" in url else f"//{url}").hostname
+    except ValueError:
+        return None
+    host = (host or "").removeprefix("www.")
+    return host if host and host not in SHARED_HOSTS else None
