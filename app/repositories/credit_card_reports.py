@@ -24,8 +24,7 @@ class CreditCardReportRepository:
         reported = exists().where(
             or_(
                 CreditCardReport.transaction_id == BankTransaction.transaction_id,
-                CreditCardReport.transaction_id
-                == BankTransaction.raw["pending_transaction_id"].astext,
+                CreditCardReport.transaction_id == BankTransaction.pending_transaction_id,
             )
         )
         return list(

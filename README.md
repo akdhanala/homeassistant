@@ -38,7 +38,7 @@ Uvicorn listens on `127.0.0.1` so it's reachable only through the proxy.
 
 ### Bank transactions (Plaid)
 
-Transactions from linked banks are pulled with Plaid's [`/transactions/sync`](https://plaid.com/docs/api/products/transactions/#transactionssync) into the `transactions` table. This is optional: with `PLAID_ACCESS_TOKENS` unset, nothing syncs.
+Transactions from linked banks are pulled with Plaid's [`/transactions/sync`](https://plaid.com/docs/api/products/transactions/#transactionssync) into the `transactions` table. The fields the app uses have their own columns, and `raw` has all that Plaid sent. This is optional: with `PLAID_ACCESS_TOKENS` unset, nothing syncs.
 
 1. Install the [Plaid CLI](https://plaid.com/docs/resources/cli/) (`brew install plaid/plaid-cli/plaid`), then run `plaid login`. Get Production keys with `plaid trial`, which is free for up to 10 banks.
 2. Link each bank with `plaid link --products transactions`. This gives 90 days of history.

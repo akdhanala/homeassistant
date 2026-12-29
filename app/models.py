@@ -121,6 +121,14 @@ class BankTransaction(Base):
     pending: Mapped[bool]
     # "in store", "online" or "other".
     payment_channel: Mapped[str | None]
+    # Where the purchase was made, if the bank says; mostly for large chains.
+    street: Mapped[str | None]
+    city: Mapped[str | None]
+    postcode: Mapped[str | None]
+    website: Mapped[str | None]  # the merchant's
+    # For a posted charge, the ID it had while pending.
+    pending_transaction_id: Mapped[str | None]
+    # All that Plaid sent. Give a field its own column if the app needs it.
     raw: Mapped[dict] = mapped_column(JSONB)
     updated_at: Mapped[dt.datetime] = mapped_column(server_default=func.now())
 
@@ -139,7 +147,7 @@ class CreditCardReport(Base):
 
     # Not a foreign key, because Plaid replaces a pending transaction when the
     # charge posts, and the report should outlive it. The posted one then has
-    # this ID in raw->>'pending_transaction_id'.
+    # this ID in pending_transaction_id.
     transaction_id: Mapped[str] = mapped_column(primary_key=True)
     # The location_history rows considered; empty if no phone reported.
     location_ids: Mapped[list[int]] = mapped_column(ARRAY(BigInteger))

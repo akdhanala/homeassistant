@@ -86,6 +86,47 @@ def test_payment_channel_is_filled_from_raw(engine):
     assert after == before
 
 
+def test_plaid_fields_are_filled_from_raw(engine):
+    location = '{"address": "1 Main St", "city": "Denver", "postal_code": "80202", "lat": 1}'
+    raws = [
+        f'{{"location": {location}, "website": "a.example", "pending_transaction_id": "t0"}}',
+        '{"location": {"address": null, "city": "Denver"}, "website": null}',
+        '{"location": null}',
+        "{}",
+    ]
+    upgrade(engine, "0007")
+    with engine.begin() as conn:
+        for number, raw in enumerate(raws):
+            conn.execute(
+                text(
+                    "INSERT INTO transactions"
+                    " (transaction_id, alias, account_id, date, amount, name, pending, raw, updated_at)"
+                    " VALUES (:id, 'chase', 'acct', '2026-12-01', 1, 'SHOP', false,"
+                    " CAST(:raw AS jsonb), 'epoch')"
+                ),
+                {"id": f"t{number + 1}", "raw": raw},
+            )
+    select = text("SELECT * FROM transactions ORDER BY transaction_id")
+
+    def rows():
+        with engine.connect() as conn:
+            return [dict(row) for row in conn.execute(select).mappings()]
+
+    before = rows()
+    upgrade(engine, "0008")
+    after = rows()
+    columns = ("street", "city", "postcode", "website", "pending_transaction_id")
+    assert [[row.pop(column) for column in columns] for row in after] == [
+        ["1 Main St", "Denver", "80202", "a.example", "t0"],
+        [None, "Denver", None, None, None],
+        [None] * 5,
+        [None] * 5,
+    ]
+    assert after == before  # including updated_at
+    command.downgrade(alembic_config(engine), "0007")
+    assert rows() == before
+
+
 def test_switching_from_cities_to_clusters_and_back_empties_places(engine):
     one = "'00000000-0000-0000-0000-000000000001'"
 
