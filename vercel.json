@@ -1,0 +1,46 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": {
+    "deploymentEnabled": {
+      "**": false,
+      "main": true
+    }
+  },
+  "services": {
+    "backend": {
+      "root": "backend",
+      "entrypoint": "app.main:app"
+    },
+    "frontend": {
+      "root": "frontend",
+      "outputDirectory": "public"
+    }
+  },
+  "rewrites": [
+    { "source": "/health", "destination": { "service": "backend" } },
+    { "source": "/hello_world", "destination": { "service": "backend" } },
+    { "source": "/places-refresh", "destination": { "service": "backend" } },
+    { "source": "/owntracks/(.*)", "destination": { "service": "backend" } },
+    { "source": "/plaid/(.*)", "destination": { "service": "backend" } },
+    { "source": "/reporting/(.*)", "destination": { "service": "backend" } },
+    { "source": "/wallet/(.*)", "destination": { "service": "backend" } },
+    { "source": "/(.*)", "destination": { "service": "frontend" } }
+  ],
+  "schedules": {
+    "plaid-sync": {
+      "schedule": "0 6 * * *",
+      "path": "/plaid/sync",
+      "requestMethod": "POST"
+    },
+    "places-refresh": {
+      "schedule": "0 9 * * *",
+      "path": "/places-refresh",
+      "requestMethod": "POST"
+    },
+    "credit-card-report": {
+      "schedule": "0 12 * * *",
+      "path": "/reporting/creditcard",
+      "requestMethod": "POST"
+    }
+  }
+}
