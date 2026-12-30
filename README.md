@@ -5,7 +5,7 @@ Receives [OwnTracks](https://owntracks.org) location updates over HTTP and store
 The repo holds two applications:
 
 - `backend/`: the FastAPI app. Run every `uv` command below from this folder.
-- `frontend/`: a placeholder page for now.
+- `frontend/`: a [React](https://react.dev) app in TypeScript, built with [Vite](https://vite.dev). It's one placeholder page for now.
 
 ## Run
 
@@ -148,6 +148,22 @@ Another schedule calls `POST /reporting/creditcard` daily at 12:00 UTC, also wit
 4. Anything else is `suspected`, including charges from days without phone locations.
 
 A report is final: a charge isn't checked again when it posts or when more locations arrive. So a run leaves out charges added or changed since the last successful places refresh started, as the places near them may not be loaded yet. A later run reports on those. If the refresh keeps failing, new charges get no reports until it succeeds.
+
+## Run the frontend
+
+This needs Node 26, the version Vercel builds with.
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+The other scripts:
+
+- `npm run typecheck` checks the types.
+- `npm run build` checks the types, then builds the site into `dist/`. Vercel runs this too, so a type error stops both halves from deploying.
+- `npm run preview` serves the last build.
 
 ## Change the database
 
