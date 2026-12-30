@@ -13,6 +13,7 @@ Major changes:
 
 ### Results
 |Test type|# passed|# failed|
+|---|---|---|
 | unit tests| | |
 | e2e tests | | |
 | ... | | |
