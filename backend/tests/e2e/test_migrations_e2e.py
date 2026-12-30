@@ -1,5 +1,4 @@
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
 import pytest
 from alembic import command
@@ -11,7 +10,6 @@ from app.db import alembic_config, make_engine
 
 pytestmark = pytest.mark.e2e
 
-PRE_ALEMBIC_SCHEMA = Path(__file__).with_name("pre_alembic_schema.sql").read_text()
 TABLES = {
     "alembic_version", "credit_card_reports", "location_history", "place_clusters", "places",
     "places_refresh", "plaid_sync", "transactions", "wallet_transactions",
@@ -37,17 +35,6 @@ def test_empty_database_ends_up_matching_the_models(engine):
     upgrade(engine)
     assert set(inspect(engine).get_table_names()) == TABLES
     command.check(alembic_config(engine))
-
-
-def test_pre_alembic_database_keeps_its_rows_and_matches_the_models(engine):
-    # Can go, with pre_alembic_schema.sql, once production has migrated.
-    with engine.begin() as conn:
-        conn.exec_driver_sql(PRE_ALEMBIC_SCHEMA)
-        conn.execute(text("INSERT INTO plaid_sync VALUES ('chase', 'c0', now(), now())"))
-    upgrade(engine)
-    command.check(alembic_config(engine))
-    with engine.connect() as conn:
-        assert conn.execute(text("SELECT alias, cursor FROM plaid_sync")).all() == [("chase", "c0")]
 
 
 def test_expanding_location_history_keeps_its_rows(engine):
