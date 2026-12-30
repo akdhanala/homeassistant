@@ -1,0 +1,43 @@
+.hours {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  padding-top: 34px;
+  color: var(--quiet);
+  font-size: 14px;
+}
+.hours::before {
+  content: '';
+  position: absolute;
+  inset: 10px 0 auto;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--line);
+}
+.hours i {
+  position: absolute;
+  top: 3px;
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+  border: 5px solid var(--tint);
+  border-radius: 50%;
+  background: var(--blue);
+}
+.day ol {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 28px;
+  margin-top: 32px;
+}
+.day time {
+  color: var(--blue);
+  font-size: clamp(34px, 4vw, 48px);
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.day h3 { margin: 6px 0 4px; }
+@media (max-width: 600px) {
+  .day ol { grid-template-columns: minmax(0, 1fr); }
+}
