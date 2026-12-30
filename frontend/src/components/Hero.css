@@ -1,0 +1,35 @@
+.hero { background: var(--blue-field); color: #fff; }
+.hero-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  align-items: center;
+  gap: 32px;
+}
+.hero a {
+  display: inline-block;
+  margin-top: 28px;
+  padding: 11px 22px;
+  border-radius: 24px;
+  background: #fff;
+  color: #0b3fc4;
+  font-weight: 600;
+  text-decoration: none;
+}
+.hero a:hover { background: #dfe9ff; }
+.hero a:focus-visible { outline-color: #fff; }
+.hero svg { font-size: 20px; font-weight: 600; fill: #fff; }
+.hero .reach { fill: #ffffff24; stroke: #ffffff8c; stroke-width: 2; }
+.hero .place { fill: #ffffff80; }
+.hero .radius { stroke: #fff; stroke-width: 2; stroke-dasharray: 2 7; stroke-linecap: round; }
+.hero .halo { fill: #ffffff4d; }
+.hero .phone { fill: #4c8dff; stroke: #fff; stroke-width: 6; }
+.hero .shadow { fill: #06256e59; }
+.hero .paper { fill: #fff; }
+.hero .print { stroke: #8fa3cc; stroke-width: 4; stroke-linecap: round; }
+.hero .ok rect { fill: #fff; }
+.hero .ok text { fill: #0b3fc4; }
+.hero .suspected rect { fill: #ffd0c9; }
+.hero .suspected text { fill: #8c1408; }
+@media (max-width: 760px) {
+  .hero-columns { grid-template-columns: minmax(0, 1fr); }
+}

@@ -1,0 +1,36 @@
+.tables h3 { font-size: 17px; }
+.report { padding: 20px 24px; border-radius: 12px 12px 0 0; background: var(--blue-field); color: #fff; }
+.links li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); column-gap: 32px; }
+.column {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 14px 24px;
+  background: var(--bg);
+}
+.links li:last-child .column { border-radius: 0 0 12px 12px; }
+.column small { color: var(--quiet); font-size: 14px; }
+/* The line from a column to its table. */
+.column::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  width: 32px;
+  border-top: 2px solid var(--blue);
+}
+.target { margin-top: 12px; padding: 14px 20px; border: 2px solid var(--blue); border-radius: 12px; }
+.others {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px 28px;
+  margin-top: 36px;
+}
+@media (max-width: 600px) {
+  .links li { grid-template-columns: minmax(0, 1fr); }
+  .links li:last-child .column { border-radius: 0; }
+  .column { padding: 14px 20px; }
+  .column::after { top: 100%; left: 32px; width: 0; height: 12px; border: 0; border-left: 2px solid var(--blue); }
+  .others { grid-template-columns: minmax(0, 1fr); }
+}
