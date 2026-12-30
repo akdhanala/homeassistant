@@ -13,7 +13,8 @@
     },
     "frontend": {
       "root": "frontend",
-      "outputDirectory": "public"
+      "framework": "vite",
+      "buildCommand": "npm run build"
     }
   },
   "rewrites": [

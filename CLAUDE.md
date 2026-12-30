@@ -15,7 +15,11 @@ If you are the session the user is talking to, you are the orchestrator: split t
 
 ## Commands
 
-The backend is in `backend/` and the frontend, a placeholder for now, in `frontend/`. The backend uses [uv](https://docs.astral.sh/uv/) (`uv.lock`) and Python 3.14 (`.python-version`); run `uv` from `backend/`.
+The backend is in `backend/` and the frontend in `frontend/`.
+
+The backend uses [uv](https://docs.astral.sh/uv/) (`uv.lock`) and Python 3.14 (`.python-version`); run `uv` from `backend/`.
+
+The frontend uses React, Vite and TypeScript, with npm (`package-lock.json`) and Node 26 (`engines` in `package.json`); run `npm` from `frontend/`.
 
 ## Querying the data
 
