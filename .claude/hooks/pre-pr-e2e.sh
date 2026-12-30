@@ -20,13 +20,11 @@ else
   grep -Eq "$changes_pr" <<<"$command" || exit 0
 fi
 
-# Skip the tests if everything changed since main is in .deployignore. Changes to
-# tests/ still count: they don't need a deploy, but they do need a run.
-ignored=$(sed '/^tests$/d; s/^/:!/' .deployignore)
+# Skip the tests if nothing in this folder has changed since main.
 if base=$(git merge-base origin/main HEAD) &&
-  git diff --quiet "$base" HEAD -- . $ignored &&
-  git diff --quiet HEAD -- . $ignored &&
-  untracked=$(git ls-files --others --exclude-standard -- . $ignored) &&
+  git diff --quiet "$base" HEAD -- . &&
+  git diff --quiet HEAD -- . &&
+  untracked=$(git ls-files --others --exclude-standard -- .) &&
   [ -z "$untracked" ]; then
   exit 0
 fi
