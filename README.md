@@ -48,7 +48,7 @@ Transactions from linked banks are pulled with Plaid's [`/transactions/sync`](ht
 
 1. Install the [Plaid CLI](https://plaid.com/docs/resources/cli/) (`brew install plaid/plaid-cli/plaid`), then run `plaid login`. Get Production keys with `plaid trial`, which is free for up to 10 banks.
 2. Link each bank with `plaid link --products transactions`. This gives 90 days of history.
-3. Set these environment variables, in `.env` at the top of the repo and in the backend's Vercel project settings:
+3. Set these environment variables, in `.env` at the top of the repo and in the Vercel project settings:
 
    ```sh
    PLAID_CLIENT_ID=...
@@ -80,7 +80,7 @@ Transactions from linked banks are pulled with Plaid's [`/transactions/sync`](ht
 
 After that, Plaid calls `POST /plaid/webhook/<alias>` when a bank's transactions change, and the app syncs that bank. Plaid [typically checks each bank one to four times a day](https://plaid.com/docs/transactions/). The app rejects webhooks that Plaid didn't sign, or signed more than 5 minutes ago. If a sync fails, or the bank was already tried in the last 10 minutes, Plaid sends the webhook again later, for up to 24 hours.
 
-In case webhooks are missed, a [Vercel Schedule](https://vercel.com/docs/schedules) in `backend/vercel.json` also calls `POST /plaid/sync` to sync every bank daily at 06:00 UTC, starting up to 15 minutes late on Hobby.
+In case webhooks are missed, a [Vercel Schedule](https://vercel.com/docs/schedules) in `vercel.json` also calls `POST /plaid/sync` to sync every bank daily at 06:00 UTC, starting up to 15 minutes late on Hobby.
 
 If a bank fails in the daily sync, the others still sync. If the sync runs out of time (240 seconds in total), the banks it hadn't finished wait for their next webhook or the next run. Either way the run shows as failed in Vercel, and the next one picks up where each bank last succeeded. To retry sooner, run the schedule by hand from the Vercel dashboard or with `vercel schedules invoke plaid-sync`. Wait 10 minutes first: a bank tried more recently than that is skipped, and the run still succeeds.
 
@@ -130,7 +130,7 @@ If there's no row, look for the request in Vercel's logs. A 401 means the header
 
 ### Places
 
-A schedule in `backend/vercel.json` calls `POST /places-refresh` daily at 09:00 UTC, also with `CRON_SECRET`. It fills the `places` table with the shops, restaurants and other places that [Overture Maps](https://docs.overturemaps.org/guides/places/) lists around the phones' recent locations, and deletes the others, except those that a [credit card report](#credit-card-reports) links to. Overture is free and needs no account.
+A schedule in `vercel.json` calls `POST /places-refresh` daily at 09:00 UTC, also with `CRON_SECRET`. It fills the `places` table with the shops, restaurants and other places that [Overture Maps](https://docs.overturemaps.org/guides/places/) lists around the phones' recent locations, and deletes the others, except those that a [credit card report](#credit-card-reports) links to. Overture is free and needs no account.
 
 Locations up to 2.5 km apart are grouped into a cluster, and each cluster gets the smallest box, at any angle, that holds it plus 500 m on every side. Boxes that overlap are combined into one area, so no place is loaded twice. The areas are stored in `place_clusters`.
 
@@ -165,9 +165,26 @@ The app runs new migrations when it starts, so deploying is enough. A migration 
 
 ## Deploy
 
-Each application has its own Vercel project, connected to this repo. A project deploys only the folder its Root Directory setting names, `backend` or `frontend`, using the `vercel.json` in that folder.
+One Vercel project, connected to this repo, deploys `backend/` and `frontend/` together as [services](https://vercel.com/docs/services), which are in Beta. The top-level `vercel.json` defines them, so the project's Root Directory setting must be empty.
 
-Only `main` is deployed: each `vercel.json` turns off Vercel's previews of other branches, which for the backend could otherwise migrate the production database. Its `ignoreCommand` also skips a deploy when nothing in the folder has changed since the project's last one. For the backend, changes to only the files in `backend/.deployignore`, such as tests, are skipped too.
+Its `rewrites` send each backend path to the backend and everything else to the frontend. When you add a backend route outside the paths listed there, add a rewrite for it above the last one; a unit test fails without it.
+
+Only `main` is deployed, and every push to it rebuilds both services. `vercel.json` turns off Vercel's previews of other branches, which could otherwise migrate the production database. Keep the project's Ignored Build Step setting on **Only build production** too, for older branches without that file.
+
+### Switch from the backend-only project
+
+Do this between 12:30 and 05:30 UTC, away from the daily schedules, with nothing else pushed to `main`:
+
+1. In the project's Build and Deployment settings, clear **Root Directory**, turn off **Skip deployment** beneath it, and save. Don't redeploy.
+2. Merge the change that adds the top-level `vercel.json` right away. Merging it before step 1 would delete the schedules.
+3. Check `/health`, `/`, `vercel schedules list` and `vercel schedules invoke plaid-sync`.
+
+To undo it:
+
+1. Use **Instant Rollback** to the deployment from just before the merge. The Hobby plan can only go back one.
+2. Check that the three schedules are still there.
+3. Set Root Directory back to `backend`, then revert the merge.
+4. Promote the revert's deployment. After a rollback, new pushes don't go live until you promote one.
 
 ## Test
 
