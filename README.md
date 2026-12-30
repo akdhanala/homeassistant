@@ -5,7 +5,7 @@ Receives [OwnTracks](https://owntracks.org) location updates over HTTP and store
 The repo holds two applications:
 
 - `backend/`: the FastAPI app. Run every `uv` command below from this folder.
-- `frontend/`: a [React](https://react.dev) app in TypeScript, built with [Vite](https://vite.dev). It's one placeholder page for now.
+- `frontend/`: a [React](https://react.dev) app in TypeScript, built with [Vite](https://vite.dev). It's one page that explains how the project works; its text is in `src/content.ts`.
 
 ## Run
 
