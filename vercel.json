@@ -19,7 +19,6 @@
   },
   "rewrites": [
     { "source": "/health", "destination": { "service": "backend" } },
-    { "source": "/hello_world", "destination": { "service": "backend" } },
     { "source": "/places-refresh", "destination": { "service": "backend" } },
     { "source": "/owntracks/(.*)", "destination": { "service": "backend" } },
     { "source": "/plaid/(.*)", "destination": { "service": "backend" } },
