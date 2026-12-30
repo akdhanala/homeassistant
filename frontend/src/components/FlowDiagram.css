@@ -1,0 +1,18 @@
+.flow svg { font-size: 14px; fill: var(--ink); }
+.flow .tall { display: none; max-width: 420px; margin-inline: auto; font-size: 12.5px; }
+.flow .tall .name { font-size: 1.05em; }
+.flow .name { font-size: 1.15em; font-weight: 700; }
+.flow rect { fill: var(--bg); stroke: var(--line); stroke-width: 1.5; }
+.flow .backend rect { fill: var(--blue-field); stroke: none; }
+.flow .backend text { fill: #fff; }
+.flow .database rect { fill: var(--tint); stroke: var(--blue); }
+.flow .vercel rect { stroke-dasharray: 5 4; }
+.flow .arrow { stroke: var(--quiet); stroke-width: 2; }
+.flow .calls { color: var(--blue); fill: var(--blue); font-weight: 600; }
+.flow .calls .arrow { stroke: var(--blue); }
+.flow .fetches { color: var(--ink); fill: var(--ink); font-weight: 600; }
+.flow .fetches .arrow { stroke: var(--ink); }
+@media (max-width: 600px) {
+  .flow .wide { display: none; }
+  .flow .tall { display: block; }
+}
