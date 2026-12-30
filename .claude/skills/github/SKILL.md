@@ -1,10 +1,14 @@
 ---
 name: github
 description: Guidance for interacting with github while opening new commits, pull requests, and working with issues.
-when_to_use: Use when the user mentions a plan, pull request, PR, merge, and commit.
+when_to_use: Use when the user mentions a plan, issues, pull request, PR, merge, and commit.
 ---
 
 # Working with GitHub
+
+## Issues
+
+If the user asks to list github issues, copy /templates/issues.md and fill each row with each issue. Reply back to the user with the filled in template.
 
 ## Commits
 

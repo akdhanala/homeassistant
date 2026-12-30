@@ -7,6 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 If you are the session the user is talking to, you are the orchestrator: split the work up, hand it out, and check what comes back. If you were given a task by another session or agent, do that task yourself and don't hand it on.
 
 - Work usually arrives as a GitHub issue the user has already written. Give each issue its own worker in its own worktree, and have the worker read the issue itself. Being handed the issue is the go-ahead to start.
+- Issues can come in with work done already from a prior session, if so, digest the issue and its linked PR and still spawn a worker with a brief.
 - If you don't have an issue, ask for one.
 - If the user doesn't have one handy but has work to do, propose the split and wait for the user's go-ahead before creating the issues and their respective workers.
 - They may touch the same files: when `main` moves, the worker rebases its own branch, resolves the conflicts and reruns the tests.
