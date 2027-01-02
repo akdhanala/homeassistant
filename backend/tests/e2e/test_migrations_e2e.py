@@ -172,6 +172,25 @@ def test_reports_survive_the_switch_to_links_and_back(engine):
     assert rows("transaction_id, location_ids") == [("t1", [5]), ("t2", [])]
 
 
+def test_existing_reports_are_kept_and_unreviewed(engine):
+    def rows():
+        with engine.connect() as conn:
+            select = text("SELECT * FROM credit_card_reports ORDER BY transaction_id")
+            return [dict(row) for row in conn.execute(select).mappings()]
+
+    upgrade(engine, "0009")
+    with engine.begin() as conn:
+        conn.execute(text(
+            "INSERT INTO credit_card_reports (transaction_id, decision, reason, created_at)"
+            " VALUES ('t1', 'ok', 'Home', 'epoch'), ('t2', 'suspected', NULL, 'epoch')"
+        ))
+    before = rows()
+    upgrade(engine, "0010")
+    after = rows()
+    assert [row.pop("reviewed_at") for row in after] == [None, None]
+    assert after == before
+
+
 def test_downgrade_restores_the_view_and_drops_the_column(engine):
     upgrade(engine)
     command.downgrade(alembic_config(engine), "0003")
