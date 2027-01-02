@@ -183,6 +183,9 @@ class CreditCardReport(Base):
     )
     reason: Mapped[str | None]
     created_at: Mapped[dt.datetime] = mapped_column(server_default=func.now())
+    # When a person cleared the charge; NULL if nobody has. A separate dashboard sets
+    # it, and this app never does.
+    reviewed_at: Mapped[dt.datetime | None]
 
 
 class PlaceCluster(Base):

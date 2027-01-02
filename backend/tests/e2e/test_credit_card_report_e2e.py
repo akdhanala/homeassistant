@@ -121,6 +121,23 @@ def test_a_charge_is_reported_once_even_after_it_posts(db, url):
     assert reports(db) == first != []
 
 
+def test_a_review_survives_later_runs(db, url):
+    def rows():
+        return db.execute("SELECT * FROM credit_card_reports").fetchall()
+
+    charge(db, "pending", "Walmart")
+    run(url)
+    db.execute("UPDATE credit_card_reports SET reviewed_at = '2026-12-05T12:00:00Z'")
+    reviewed = rows()
+    assert len(reviewed) == 1
+    run(url)
+    assert rows() == reviewed
+    db.execute("DELETE FROM transactions")
+    charge(db, "posted", "Target", pending_transaction_id="pending")
+    run(url)
+    assert rows() == reviewed
+
+
 def test_charges_wait_for_a_places_refresh(db, url):
     db.execute("DELETE FROM places_refresh")
     charge(db, "first", "Target")
