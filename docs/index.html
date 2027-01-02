@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>homeassistant</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main>
+      <header class="band hero">
+        <div class="hero-columns">
+          <div>
+            <h1>homeassistant</h1>
+            <div class="prose">
+              <p>My dad ages ago told me to monitor my credit cards’ statements as they roll in for suspicious charges that I could dispute. In practice, I’m much too lazy to keep an eye on them. What’s great for someone lazy? Automations. I decided to build an app with an uncomfortable level of information, a steady stream of location pings and my transactions, on me to automate just that. The difference is it’s my app; I won’t be delegating the decision to sell my data to a bank or a third-party service (if you overlook Plaid’s role in this).</p>
+            </div>
+            <a href="https://github.com/akdhanala/homeassistant">Code on GitHub</a>
+          </div>
+          <svg viewBox="60 40 580 460" role="img" aria-label="A phone's location with a 500 meter circle around it. A charge that matches a place inside the circle is ok. One that matches no place inside it is suspected.">
+            <circle class="reach" cx="300" cy="270" r="210" />
+            <circle class="place" cx="215" cy="190" r="7" />
+            <circle class="place" cx="262" cy="352" r="7" />
+            <circle class="place" cx="345" cy="130" r="7" />
+            <circle class="place" cx="420" cy="345" r="7" />
+            <circle class="place" cx="178" cy="285" r="7" />
+            <circle class="place" cx="372" cy="402" r="7" />
+            <path class="radius" d="M300 270 L118 375" />
+            <text x="150" y="395">500 m</text>
+            <circle class="halo" cx="300" cy="270" r="34" />
+            <circle class="phone" cx="300" cy="270" r="17" />
+            <text x="300" y="330" text-anchor="middle">phone</text>
+            <g transform="translate(385 175)">
+              <path class="shadow" d="M8 8h64v88l-8-7-8 7-8-7-8 7-8-7-8 7-8-7-8 7z" />
+              <path class="paper" d="M0 0h64v88l-8-7-8 7-8-7-8 7-8-7-8 7-8-7-8 7z" />
+              <path class="print" d="M12 18h28M12 32h40M12 44h34M12 62h16M40 62h12" />
+            </g>
+            <g class="ok">
+              <rect x="387" y="278" width="60" height="34" rx="17" />
+              <text x="417" y="302" text-anchor="middle">ok</text>
+            </g>
+            <g transform="translate(545 70)">
+              <path class="shadow" d="M8 8h64v88l-8-7-8 7-8-7-8 7-8-7-8 7-8-7-8 7z" />
+              <path class="paper" d="M0 0h64v88l-8-7-8 7-8-7-8 7-8-7-8 7-8-7-8 7z" />
+              <path class="print" d="M12 18h28M12 32h40M12 44h34M12 62h16M40 62h12" />
+            </g>
+            <g class="suspected">
+              <rect x="507" y="173" width="130" height="34" rx="17" />
+              <text x="572" y="197" text-anchor="middle">suspected</text>
+            </g>
+          </svg>
+        </div>
+      </header>
+      <section class="band">
+        <div class="columns">
+          <div>
+            <h2>How the data flows</h2>
+            <div class="prose">
+              <p>The three biggest pieces here are OwnTracks, Overture, and Plaid. They handle location pings, maps data to reverse geocode said pings, and aggregated transactions across all my credit cards. I reached for open-source and community-funded options, aside from Plaid which seemed like the only viable option at the time.</p>
+            </div>
+          </div>
+          <div>
+            <figure class="flow">
+              <svg class="wide" viewBox="0 0 742 364" role="img" aria-label="Three sources feed a FastAPI backend, which reads and writes one Postgres database. Phones send locations. Plaid calls a webhook when bank transactions change, and the backend then fetches them. The backend also downloads places from Overture Maps. Vercel starts three daily jobs in the backend.">
+                <defs>
+                  <marker id="wide-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+                    <path d="M0 0 8 4 0 8z" fill="context-stroke" />
+                  </marker>
+                </defs>
+                <g class="vercel">
+                  <rect x="330" y="1" width="170" height="52" rx="10" />
+                  <text x="415" text-anchor="middle" y="24" class="name">Vercel</text>
+                  <text x="415" text-anchor="middle" y="43">3 daily jobs</text>
+                </g>
+                <path class="arrow" d="M415 55V88" marker-end="url(#wide-head)" />
+                <g class="backend">
+                  <rect x="330" y="92" width="170" height="270" rx="10" />
+                  <text x="415" text-anchor="middle" y="224" class="name">Backend</text>
+                  <text x="415" text-anchor="middle" y="243">FastAPI</text>
+                </g>
+                <g>
+                  <g class="source">
+                    <rect x="1" y="92" width="170" height="74" rx="10" />
+                    <text x="86" text-anchor="middle" y="126" class="name">Phones</text>
+                    <text x="86" text-anchor="middle" y="145">OwnTracks app</text>
+                  </g>
+                  <g class="calls">
+                    <path class="arrow" d="M175 133H325" marker-end="url(#wide-head)" />
+                    <text x="250" y="125" text-anchor="middle">locations</text>
+                  </g>
+                </g>
+                <g>
+                  <g class="source">
+                    <rect x="1" y="190" width="170" height="74" rx="10" />
+                    <text x="86" text-anchor="middle" y="224" class="name">Plaid</text>
+                    <text x="86" text-anchor="middle" y="243">bank data</text>
+                  </g>
+                  <g class="calls">
+                    <path class="arrow" d="M175 215H325" marker-end="url(#wide-head)" />
+                    <text x="250" y="207" text-anchor="middle">webhook</text>
+                  </g>
+                  <g class="fetches">
+                    <path class="arrow" d="M325 249H175" marker-end="url(#wide-head)" />
+                    <text x="250" y="241" text-anchor="middle">fetches changes</text>
+                  </g>
+                </g>
+                <g>
+                  <g class="source">
+                    <rect x="1" y="288" width="170" height="74" rx="10" />
+                    <text x="86" text-anchor="middle" y="322" class="name">Overture Maps</text>
+                    <text x="86" text-anchor="middle" y="341">open map data</text>
+                  </g>
+                  <g class="fetches">
+                    <path class="arrow" d="M325 329H175" marker-end="url(#wide-head)" />
+                    <text x="250" y="321" text-anchor="middle">fetches places</text>
+                  </g>
+                </g>
+                <path class="arrow" d="M508 227H601" marker-end="url(#wide-head)" />
+                <g class="database">
+                  <rect x="606" y="190" width="134" height="74" rx="10" />
+                  <text x="673" text-anchor="middle" y="224" class="name">Postgres</text>
+                  <text x="673" text-anchor="middle" y="243">on Neon</text>
+                </g>
+              </svg>
+              <svg class="tall" viewBox="0 0 340 496" role="img" aria-label="Three sources feed a FastAPI backend, which reads and writes one Postgres database. Phones send locations. Plaid calls a webhook when bank transactions change, and the backend then fetches them. The backend also downloads places from Overture Maps. Vercel starts three daily jobs in the backend.">
+                <defs>
+                  <marker id="tall-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+                    <path d="M0 0 8 4 0 8z" fill="context-stroke" />
+                  </marker>
+                </defs>
+                <g class="vercel">
+                  <rect x="232" y="1" width="108" height="52" rx="10" />
+                  <text x="286" text-anchor="middle" y="24" class="name">Vercel</text>
+                  <text x="286" text-anchor="middle" y="43">3 daily jobs</text>
+                </g>
+                <path class="arrow" d="M286 55V88" marker-end="url(#tall-head)" />
+                <g class="backend">
+                  <rect x="232" y="92" width="108" height="270" rx="10" />
+                  <text x="286" text-anchor="middle" y="224" class="name">Backend</text>
+                  <text x="286" text-anchor="middle" y="243">FastAPI</text>
+                </g>
+                <g>
+                  <g class="source">
+                    <rect x="1" y="92" width="116" height="74" rx="10" />
+                    <text x="59" text-anchor="middle" y="126" class="name">Phones</text>
+                    <text x="59" text-anchor="middle" y="145">OwnTracks app</text>
+                  </g>
+                  <g class="calls">
+                    <path class="arrow" d="M121 133H227" marker-end="url(#tall-head)" />
+                    <text x="174" y="125" text-anchor="middle">locations</text>
+                  </g>
+                </g>
+                <g>
+                  <g class="source">
+                    <rect x="1" y="190" width="116" height="74" rx="10" />
+                    <text x="59" text-anchor="middle" y="224" class="name">Plaid</text>
+                    <text x="59" text-anchor="middle" y="243">bank data</text>
+                  </g>
+                  <g class="calls">
+                    <path class="arrow" d="M121 215H227" marker-end="url(#tall-head)" />
+                    <text x="174" y="207" text-anchor="middle">webhook</text>
+                  </g>
+                  <g class="fetches">
+                    <path class="arrow" d="M227 249H121" marker-end="url(#tall-head)" />
+                    <text x="174" y="241" text-anchor="middle">fetches changes</text>
+                  </g>
+                </g>
+                <g>
+                  <g class="source">
+                    <rect x="1" y="288" width="116" height="74" rx="10" />
+                    <text x="59" text-anchor="middle" y="322" class="name">Overture Maps</text>
+                    <text x="59" text-anchor="middle" y="341">open map data</text>
+                  </g>
+                  <g class="fetches">
+                    <path class="arrow" d="M227 329H121" marker-end="url(#tall-head)" />
+                    <text x="174" y="321" text-anchor="middle">fetches places</text>
+                  </g>
+                </g>
+                <path class="arrow" d="M286 370V415" marker-end="url(#tall-head)" />
+                <g class="database">
+                  <rect x="232" y="420" width="108" height="74" rx="10" />
+                  <text x="286" text-anchor="middle" y="454" class="name">Postgres</text>
+                  <text x="286" text-anchor="middle" y="473">on Neon</text>
+                </g>
+              </svg>
+              <figcaption class="note">Each arrow starts at whoever starts the transfer: <span class="calls">sources that call the backend</span>, or <span class="fetches">the backend fetching</span>.</figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
