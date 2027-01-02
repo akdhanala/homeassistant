@@ -189,6 +189,184 @@
           </div>
         </div>
       </section>
+      <section class="band tint">
+        <div class="columns">
+          <div>
+            <h2>A day in the backend</h2>
+            <div class="prose">
+              <p>In order for steady reporting to work, I need a daily sync for my latest bank transactions which is then followed by a refresh of my maps data since I move around. The last and final job is what delivers the value of the system to me in a credit transaction screening report. If any of these go haywire, it’ll just do a best effort retry the next day.</p>
+            </div>
+          </div>
+          <div>
+            <div class="day">
+              <div class="hours" aria-hidden="true">
+                <i style="left:25%"></i>
+                <i style="left:37.5%"></i>
+                <i style="left:50%"></i>
+                <span>00:00</span>
+                <span>24:00</span>
+              </div>
+              <ol>
+                <li>
+                  <time>06:00</time>
+                  <h3>Bank sync</h3>
+                  <p>Fetches what changed at every linked bank.</p>
+                </li>
+                <li>
+                  <time>09:00</time>
+                  <h3>Places refresh</h3>
+                  <p>Loads places around the phones’ recent locations, 30 days by default.</p>
+                </li>
+                <li>
+                  <time>12:00</time>
+                  <h3>Credit card report</h3>
+                  <p>Judges charges synced before the last successful places refresh began.</p>
+                </li>
+              </ol>
+              <p class="note">Vercel starts each job. Times are in UTC.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="band">
+        <div class="columns">
+          <div>
+            <h2>How a charge is judged</h2>
+            <div class="prose">
+              <p>The most interesting piece of this work is how I screen my transactions. So far, I’m only focusing on in-person transactions; stay tuned if you want to see how I approach online payment channels. A transaction has an authorized date and since I have rich location history, I can see where I’ve been on a given day. If that transaction’s affixed location appears in that list, I can assume I’ve made that transaction. Not all transactions provide that location, however; Plaid mentions only larger chains populate that information and in practice I’ve seen lapses in how those fields are filled. When there’s no full address, I pull all the places-of-interest (POIs) around my location pings on that day. If the merchant’s name matches the brand name of the POIs or the merchant’s website, I can assume that transaction is good. If none of these get a hit, I default to suspected so I can manually look over that transaction.</p>
+            </div>
+          </div>
+          <div>
+            <ol class="rules">
+              <li>
+                <h3>It’s an online purchase</h3>
+                <div>
+                  <p><strong class="suspected">suspected</strong></p>
+                </div>
+              </li>
+              <li>
+                <h3>The bank gives its full address</h3>
+                <div>
+                  <p><strong class="ok">ok</strong> if a nearby place has it</p>
+                  <p><strong class="suspected">suspected</strong> if none does</p>
+                </div>
+              </li>
+              <li>
+                <h3>A nearby place has the merchant’s name</h3>
+                <div>
+                  <p><strong class="ok">ok</strong></p>
+                </div>
+              </li>
+              <li>
+                <h3>A nearby place has the merchant’s website</h3>
+                <div>
+                  <p><strong class="ok">ok</strong></p>
+                </div>
+              </li>
+              <li>
+                <h3>None of these</h3>
+                <div>
+                  <p><strong class="suspected">suspected</strong></p>
+                </div>
+              </li>
+            </ol>
+            <p class="note">The first rule that decides wins. Nearby means within 500 m of a phone’s location on the day the charge was authorized, or within its GPS accuracy if that’s larger.</p>
+          </div>
+        </div>
+      </section>
+      <section class="band tint">
+        <div class="columns">
+          <div>
+            <h2>What’s stored</h2>
+            <div class="prose">
+              <p>Homeassistant is backed by a number of tables to store my data. Each location ping and transaction gets saved as a row. Overture Maps provides a variety of themes; I chose only their places data which collects places of interest and excludes other irrelevant types. I also store bounding boxes that define which subsets of the broader Overture dataset are relevant to this application to optimize on memory. There are other supporting tables for cursors and sync progress. There definitely will be more to come as I build.</p>
+            </div>
+          </div>
+          <div>
+            <div class="tables">
+              <div class="report">
+                <h3><code>credit_card_reports</code></h3>
+                <p>A decision and a reason for each charge, linked to:</p>
+              </div>
+              <ul class="links">
+                <li>
+                  <div class="column">
+                    <code>transaction_id</code>
+                  </div>
+                  <div class="target">
+                    <h3><code>transactions</code></h3>
+                    <p>Bank transactions from Plaid</p>
+                  </div>
+                </li>
+                <li>
+                  <div class="column">
+                    <code>place_id</code>
+                    <small>if a place matched</small>
+                  </div>
+                  <div class="target">
+                    <h3><code>places</code></h3>
+                    <p>Shops, restaurants and other places</p>
+                  </div>
+                </li>
+                <li>
+                  <div class="column">
+                    <code>location_id</code>
+                    <small>if a place matched</small>
+                  </div>
+                  <div class="target">
+                    <h3><code>location_history</code></h3>
+                    <p>Where each phone was, and when</p>
+                  </div>
+                </li>
+              </ul>
+              <ul class="others">
+                <li>
+                  <h3><code>plaid_sync</code></h3>
+                  <p>How far each bank has synced</p>
+                </li>
+                <li>
+                  <h3><code>place_clusters</code></h3>
+                  <p>The areas whose places are loaded</p>
+                </li>
+                <li>
+                  <h3><code>places_refresh</code></h3>
+                  <p>When the last successful places refresh began</p>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="band">
+        <div class="columns">
+          <div>
+            <h2>How it’s built and deployed</h2>
+            <div class="prose">
+              <p>I chose a serverless architecture in an effort to keep things free. Vercel’s fluid compute model enables them to offer generous free tiers. Pair that with NeonDB’s 1GB of free tier storage, and I got myself enough resources to build out personal software. Vercel’s functions typically take Python or JavaScript runtimes so it boiled down to choosing between FastAPI, Flask, or Next.js. I went with FastAPI given how prevalent it is amongst growing startups. I also chose the familiar in React + Vite for the front-end side of things. As for what’s next? I plan on building out this UI so I can get more dashboarding around my reports and maybe text or email to get me to engage more. I also have Plaid’s transactions webhooks so it’d be interesting to see if I can take this to more of a steady stream over a day instead of it being generated daily.</p>
+            </div>
+          </div>
+          <div>
+            <dl class="stack">
+              <div>
+                <dt>Backend</dt>
+                <dd><strong>FastAPI</strong>Python 3.14</dd>
+              </div>
+              <div>
+                <dt>Frontend</dt>
+                <dd><strong>React</strong>TypeScript, built with Vite</dd>
+              </div>
+              <div>
+                <dt>Database</dt>
+                <dd><strong>Postgres on Neon</strong>Migrations run when the app starts</dd>
+              </div>
+              <div>
+                <dt>Hosting</dt>
+                <dd><strong>Vercel</strong>One project; each push to main deploys both halves</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+      </section>
     </main>
   </body>
 </html>
